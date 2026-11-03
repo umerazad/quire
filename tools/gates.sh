@@ -3,6 +3,10 @@
 # so `bash tools/gates.sh && git commit` never commits a red tree.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+if [ -n "${CARGO_TARGET_DIR:-}" ] && [ "$(cd "$CARGO_TARGET_DIR" 2>/dev/null && pwd -P)" != "$(pwd -P)/target" ]; then
+    echo "GATE FAILED: CARGO_TARGET_DIR is $CARGO_TARGET_DIR, not this checkout's target/. Cargo would reuse tests built from another tree's sources. Unset CARGO_TARGET_DIR, then run tools/gates.sh again."
+    exit 1
+fi
 zed="${ZED_CHECKOUT:-../zed}"
 log="$(mktemp -d)"
 fail() {
