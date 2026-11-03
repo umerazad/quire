@@ -500,3 +500,13 @@ codegen-units = 1
 
 [profile.release.package]
 quire = { codegen-units = 16 }
+
+# `make run`: optimized like release, but without LTO and with incremental builds, as Zed's
+# release-fast, so a rebuild after an app change recompiles only the changed crates. Bundles and
+# benchmarks keep the release profile.
+[profile.release-fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+split-debuginfo = "unpacked"

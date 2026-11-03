@@ -103,7 +103,7 @@ cargo build -p quire --locked
 bun run dev
 ```
 
-`make` lists shortcuts for these commands: `make setup` once per machine, then `make build`, `make run`, `make test`, `make check` (format and lints), `make gates`, `make capture`, and `make bundle`. Pass app flags with `make run ARGS="..."`.
+`make` lists shortcuts for these commands: `make setup` once per machine, then `make build`, `make run`, `make test`, `make check` (format and lints), `make gates`, `make capture`, and `make bundle`. `make run` builds with the `release-fast` profile, optimized like release but incremental and without LTO, so rebuilds after a change stay quick; `make release` and `make bundle` keep the release profile. Pass app flags with `make run ARGS="..."`.
 
 `nix develop` (or `direnv allow` once, with `.envrc`) gives a pinned shell on Linux and Apple Silicon Macs: Rust from `rust-toolchain.toml`, bun, Node 26, and the hash-pinned PDFium in `QUIRE_PDFIUM_DIR`, so `tools/fetch-pdfium.ts` is not needed there. On Linux it adds the GPUI system libraries, the mold linker, and Nix's Mesa Vulkan drivers (so no nixGL on Ubuntu). On macOS it keeps Xcode's compiler, linker and SDK, because GPUI compiles its Metal shaders with `xcrun metal`; Xcode must be installed and selected with `xcode-select`. `flake.lock` pins every input; `nix flake update` moves them. The PDFium hashes in `flake.nix` must change with `tools/pdfium.ts`.
 

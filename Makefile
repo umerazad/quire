@@ -68,8 +68,8 @@ build: ## Debug build of the app (target/debug/quire)
 release: ## Release build of the app (target/release/quire)
 	$(CARGO) build -p quire --locked --release
 
-run: ## Build and launch the app; pass flags with ARGS="..."
-	$(CARGO) run -p quire --locked -- $(ARGS)
+run: ## Optimized incremental build, then launch (target/release-fast/quire); pass flags with ARGS="..."
+	$(CARGO) run -p quire --locked --profile release-fast -- $(ARGS)
 
 test: ## One full pass of the Rust test suite
 	$(CARGO) test --no-fail-fast -p quire $(CORE) --locked --features "quire/$(TEST_FEATURES)"
