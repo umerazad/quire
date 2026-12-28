@@ -1,4 +1,7 @@
-use quire_core::tag_edits::{PAGE_LIMIT, Retag, check_page_count};
+use quire_core::{
+    markdown::{references, tags},
+    tag_edits::{PAGE_LIMIT, Retag, check_page_count, edit_page},
+};
 
 #[test]
 fn renames_move_nested_tags_but_deletes_take_only_the_chosen_ones() {
@@ -19,6 +22,41 @@ fn the_longest_chosen_parent_wins() {
     let retag = Retag::new(&["#a", "#a/b"], Some("x")).unwrap();
     assert_eq!(retag.change("#a/b/c"), Some(Some("x/c".into())));
     assert_eq!(retag.change("#a/c"), Some(Some("x/c".into())));
+}
+
+#[test]
+fn a_rename_keeps_the_nested_part_however_the_tag_is_spelled() {
+    // Decomposed, the tag is one unit longer than its key; the dotted capital is one shorter.
+    let retag = Retag::new(&["#caf\u{e9}", "#\u{130}x"], Some("x")).unwrap();
+    assert_eq!(retag.change("#Cafe\u{301}"), Some(Some("x".into())));
+    assert_eq!(
+        retag.change("#Cafe\u{301}/Home"),
+        Some(Some("x/Home".into()))
+    );
+    assert_eq!(retag.change("#\u{130}x/y"), Some(Some("x/y".into())));
+}
+
+#[test]
+fn deleted_tags_side_by_side_share_the_space_between_them() {
+    for (text, chosen, expected) in [
+        ("- x #a #b", &["#a", "#b"][..], "- x "),
+        ("#a #a", &["#a"], ""),
+        ("- [ ] #a #b\nnext", &["#a", "#b"], "- [ ] \nnext"),
+        ("x #a #b y", &["#a", "#b"], "x y"),
+        ("#a #b.", &["#a", "#b"], "."),
+        ("#a #b #a", &["#a", "#b"], ""),
+    ] {
+        let tokens = tags(text, &[], &references(text, &[]));
+        let edit = edit_page(text, &tokens, &Retag::new(chosen, None).unwrap()).unwrap();
+        assert_eq!(edit.text, expected, "{text:?}");
+        assert!(
+            edit.edits
+                .windows(2)
+                .all(|pair| pair[0].range.end <= pair[1].range.start),
+            "{:?}",
+            edit.edits
+        );
+    }
 }
 
 #[test]

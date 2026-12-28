@@ -3,6 +3,12 @@
 //! links are already excluded. Text is the editor's line-break-normalized text; callers write the
 //! returned edits through `SourceText::apply`, which keeps each page's own line breaks. That
 //! differs from the reference, which rewrites every line break of a CRLF page as CRLF.
+//!
+//! Two more differences, both where the reference is wrong. Deleting two tags that sit side by
+//! side removes the blank between them once; the reference applies the overlapping deletions and
+//! takes the character after the second tag too, which joins the next line. Renaming keeps the
+//! nested part of a tag in any spelling; the reference cuts by the length of the parent's key,
+//! which differs from the tag's when it is decomposed or changes length in lower case.
 
 use crate::markdown::{TagToken, frontmatter_length, js_space};
 use crate::source_text::SourceEdit;
@@ -88,16 +94,16 @@ impl Retag {
             return self.keys.contains(&key).then_some(None);
         };
         let parent = self.keys.iter().find(|item| nested(&key, item))?;
-        let bare: Vec<u16> = name
-            .strip_prefix('#')
-            .unwrap_or(name)
-            .encode_utf16()
-            .collect();
-        let skip = parent.encode_utf16().count().min(bare.len());
-        Some(Some(format!(
-            "{rename}{}",
-            String::from_utf16_lossy(&bare[skip..])
-        )))
+        // The nested part starts at the slash after the parent's own. Counting slashes finds it
+        // in any spelling: normalizing and lowercasing change a name's length, never its slashes.
+        // The reference cuts the parent key's length instead, which leaves a decomposed accent or
+        // takes a letter when the tag is not spelled as its key is.
+        let bare = name.strip_prefix('#').unwrap_or(name);
+        let nested_part = bare
+            .match_indices('/')
+            .nth(parent.matches('/').count())
+            .map_or("", |(start, _)| &bare[start..]);
+        Some(Some(format!("{rename}{nested_part}")))
     }
 
     /// Whether a tag key could change, for choosing candidate pages from an index.
@@ -168,6 +174,15 @@ pub fn edit_page(text: &str, tags: &[TagToken], retag: &Retag) -> Option<PageTag
         return None;
     }
     edits.sort_by_key(|edit| edit.range.start);
+    // Two deleted tags side by side both claim the one blank between them: the second starts
+    // after the first. Any other overlap is left for `SourceText::apply` to refuse.
+    let mut taken = 0;
+    for edit in &mut edits {
+        if edit.replacement.is_empty() && edit.range.start + 1 == taken {
+            edit.range.start = taken;
+        }
+        taken = taken.max(edit.range.end);
+    }
     let changes = edits
         .iter()
         .map(|edit| TagChange {
