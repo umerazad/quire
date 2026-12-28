@@ -30,10 +30,10 @@ GLIBC ?= 2.35
 
 need = @command -v $(1) >/dev/null || { echo "$(1) is missing: it cross-compiles for $(2). Run nix develop (or direnv allow) first, then make again." >&2; exit 1; }
 
-# Extra arguments for `make run` and `make capture`, e.g. make run ARGS="--notebook-folder ~/notes".
+# Extra arguments for `make run`, `make run-release` and `make capture`, e.g. make run ARGS="--notebook-folder ~/notes".
 ARGS ?=
 
-.PHONY: help all mac linux-x64 windows-x64 windows-arm64 setup pdfium build release run test test-quick vitest fmt fmt-check lint check gates bench capture bundle clean
+.PHONY: help all mac linux-x64 windows-x64 windows-arm64 setup pdfium build release run run-release test test-quick vitest fmt fmt-check lint check gates bench capture bundle clean
 
 help: ## List the targets
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -70,6 +70,9 @@ release: ## Release build of the app (target/release/quire)
 
 run: ## Optimized incremental build, then launch (target/release-fast/quire); pass flags with ARGS="..."
 	$(CARGO) run -p quire --locked --profile release-fast -- $(ARGS)
+
+run-release: ## Full release build with thin LTO, then launch (target/release/quire); pass flags with ARGS="..."
+	$(CARGO) run -p quire --locked --release -- $(ARGS)
 
 test: ## One full pass of the Rust test suite
 	$(CARGO) test --no-fail-fast -p quire $(CORE) --locked --features "quire/$(TEST_FEATURES)"
