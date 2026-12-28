@@ -183,3 +183,26 @@ fn invalid_edits_never_change_the_original_or_return_a_partial_rewrite() {
         .unwrap();
     assert_eq!(&*changed, "🙂\r\nvalid\rC");
 }
+
+#[test]
+fn a_lone_carriage_return_never_joins_a_line_feed_into_one_break() {
+    // Each case leaves a carriage return beside a line feed: a deletion between them, a new
+    // break written in the page's carriage-return style, and a new line feed after one.
+    for (raw, range, replacement, stored) in [
+        ("a\rX\nb", 2..3, "", "a\n\nb"),
+        ("a\rb\nc", 3..3, "\n", "a\rb\n\nc"),
+        ("a\nb\rc", 4..4, "\n", "a\nb\n\nc"),
+        ("\r🙂\n", 0..5, "\n\n", "\n\n\n"),
+    ] {
+        let (source, normalized) = SourceText::prepare(raw.into());
+        let mut expected = normalized.clone();
+        expected.replace_range(range.clone(), replacement);
+        let changed = source.apply([SourceEdit { range, replacement }]).unwrap();
+        assert_eq!(&*changed, stored, "{raw:?}");
+        assert_eq!(
+            SourceText::prepare(changed.to_string()).1,
+            expected,
+            "{raw:?}"
+        );
+    }
+}

@@ -84,6 +84,9 @@ impl SourceText {
     /// Apply ordered edits relative to the opened representation, preserving untouched wire bytes.
     /// Semantically unchanged replacements retain their exact original line endings.
     /// New line breaks use the first opened line-break style, or LF for an empty/single-line page.
+    /// One exception keeps the line count: where an edit leaves lone carriage returns directly
+    /// before a line feed, they are stored as line feeds, since the pair would read back as one
+    /// CRLF break.
     /// Errors leave the immutable original untouched and return no partial result.
     pub fn apply<I, S>(&self, edits: I) -> Result<Arc<str>, SourceEditError>
     where
@@ -117,23 +120,36 @@ impl SourceText {
                 continue;
             }
             let output = output.get_or_insert_with(|| String::with_capacity(self.original.len()));
-            output.push_str(&self.original[written..start]);
+            push(output, &self.original[written..start]);
             let mut lines = replacement.split('\n');
-            output.push_str(lines.next().expect("split always yields one part"));
+            push(output, lines.next().expect("split always yields one part"));
             for line in lines {
-                output.push_str(self.preferred_newline);
-                output.push_str(line);
+                push(output, self.preferred_newline);
+                push(output, line);
             }
             written = end;
         }
         match output {
             None => Ok(self.original.clone()),
             Some(mut output) => {
-                output.push_str(&self.original[written..]);
+                push(&mut output, &self.original[written..]);
                 Ok(output.into())
             }
         }
     }
+}
+
+/// Appends `piece`. A lone carriage return ending `output` and a line feed starting `piece` are
+/// two line breaks that would read back as one CRLF, so the carriage returns ending `output`
+/// become line feeds: all of them, since changing only the last would pair it with the one before.
+fn push(output: &mut String, piece: &str) {
+    if piece.starts_with('\n') {
+        let kept = output.trim_end_matches('\r').len();
+        let breaks = output.len() - kept;
+        output.truncate(kept);
+        output.extend(std::iter::repeat_n('\n', breaks));
+    }
+    output.push_str(piece);
 }
 
 fn normalized_chars(text: &str) -> impl Iterator<Item = char> + '_ {
