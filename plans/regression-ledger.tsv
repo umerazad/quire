@@ -132,3 +132,5 @@ a0b7b576d7cc	process	Name the text hit row type, as Clippy asks	gate:clippy	yes	
 02335affe0ca	help	Describe Help beside the page, profiles, backups, import, and rt migration as shipped	test:help_names_only_menu_items_that_exist	yes	reasoned
 5cc987892028	help	Add the AI commands help topic and correct two Help claims	test:topics_follow_the_reference_order test:the_ai_and_page_keys_help_names_are_bound	no	reasoned
 42f2902d1fd2	help	Add Attach… to the page toolbar and make Help match shipped controls	test:help_names_only_page_controls_quire_has test:the_toolbar_attach_button_links_chosen_files_at_the_caret	yes	reasoned
+4511bac1b37a	crash	Deleting two tags side by side panicked, and a rename kept part of a tag spelled unlike its key	test:tag_edits_are_ordered_apart_and_rewrite_the_page test:a_rename_keeps_exactly_the_nested_part	yes	replayed
+d34652d3f667	data safety	An edit that left a lone carriage return beside a line feed lost a line break	test:stored_edits_read_back_as_the_editor_edits	yes	replayed

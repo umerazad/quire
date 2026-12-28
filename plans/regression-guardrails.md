@@ -1,17 +1,17 @@
 # Regression guardrails
 
-This document covers which checks stop Quire's past breakages from coming back, and finds that a general check now prevents 68 of 133 (51%). The goal was 90%; the last section says what stands in the way.
+This document covers which checks stop Quire's past breakages from coming back, and finds that a general check now prevents 70 of 135 (52%). The goal was 90%; the last section says what stands in the way.
 
 ## Two scores
 
-`plans/regression-ledger.tsv` lists 133 past breakages found in the git history, one per fixing commit. Gaps in parity with `rt` are not counted.
+`plans/regression-ledger.tsv` lists 135 past breakages found in the git history, one per fixing commit. Gaps in parity with `rt` are not counted.
 
 - **Prevented**: a check that does not know the bug fails, so it would also catch the next bug of that kind. A regression test never counts here.
-- **Guarded**: the ledger names at least one check for it, often the fix's own regression test. This is 120 of 133 (90%), and it says little about new bugs.
+- **Guarded**: the ledger names at least one check for it, often the fix's own regression test. This is 122 of 135 (90%), and it says little about new bugs.
 
-The `evidence` column says how each row was judged. `replayed` means the old bug was put back and a check failed. `reasoned` means only the code was read. Of the 68 prevented rows, 43 are replayed; of the 120 guarded rows, 50 are.
+The `evidence` column says how each row was judged. `replayed` means the old bug was put back and a check failed. `reasoned` means only the code was read. Of the 70 prevented rows, 45 are replayed; of the 122 guarded rows, 52 are.
 
-`bun tools/replay-breakages.ts` repeats the replays recorded in `plans/regression-mutations.json`: 26 small edits, each putting one old bug back. It edits files and restores them, so run it in a checkout nothing else is using. The other replays reversed a whole fix by hand and are not recorded.
+`bun tools/replay-breakages.ts` repeats the replays recorded in `plans/regression-mutations.json`: 29 small edits, each putting one old bug back. It edits files and restores them, so run it in a checkout nothing else is using. The other replays reversed a whole fix by hand and are not recorded.
 
 `tools/guardrails.ts` runs first in `tools/gates.sh`. It fails when a guard named in the ledger no longer exists, so a refactor cannot drop one unnoticed.
 
@@ -32,10 +32,13 @@ The `evidence` column says how each row was judged. `replayed` means the old bug
 | A frame or a key costs the same in a notebook eight times larger, or with a pane open | `stored/cost_law_tests.rs` |
 | Any history of saves gives the index a fresh one would build, at a cost that does not grow per page | `quire_store/src/index/law_tests.rs` |
 | Nothing done to a folder notebook loses text | `folder_notebook/law_tests.rs` |
+| Tag edits stay apart, edits to stored text keep every line, and JSON keeps every value | `quire_core/tests/properties.rs` |
+| A sync batch reads back as written, and a damaged one never reads as something else | `quire_store/tests/properties.rs` |
+| An edited page indexes as a fresh parse of it does | `page_index.rs` |
 
 Cost laws count memory allocations and SQLite steps, not time, so a busy machine does not fail them.
 
-**Gates.** The second test run answers storage and index requests late and uses a new random seed. Clippy also checks the Windows build.
+**Gates.** The second test run answers storage and index requests late and uses a new random seed. Clippy also checks the Windows build. `tools/verify-oracle.ts` fails when a fixture generated from `rt`, or a hashed `rt` reference file, was edited by hand.
 
 ## When something breaks
 

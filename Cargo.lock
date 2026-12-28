@@ -11670,6 +11670,7 @@ version = "0.1.0"
 dependencies = [
  "icu_collator",
  "jiff",
+ "proptest",
  "regex",
  "ryu-js",
  "serde",
@@ -11713,6 +11714,7 @@ dependencies = [
  "icu_collator",
  "libc",
  "libsqlite3-sys",
+ "proptest",
  "quire_core",
  "regex",
  "ryu-js",

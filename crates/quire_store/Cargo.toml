@@ -29,6 +29,7 @@ libc.workspace = true
 
 [dev-dependencies]
 libsqlite3-sys.workspace = true
+proptest.workspace = true
 
 # The same in every Quire crate; tools/guardrails.ts checks that. `workspace = true` would bring in
 # Zed's table, which turns off every clippy::style lint.

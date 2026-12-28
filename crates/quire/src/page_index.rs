@@ -230,6 +230,103 @@ mod tests {
             failures.join("\n\n")
         );
     }
+
+    /// Parity row S03 as a law: after any run of small edits, the edited buffer indexes exactly
+    /// as a fresh parse of its text does. The vector test above edits from one whole page to the
+    /// next; this types and deletes inside one page, where an incremental parse reuses the most.
+    #[gpui::test(iterations = 12)]
+    async fn randomly_edited_pages_index_as_a_fresh_parse_does(
+        cx: &mut TestAppContext,
+        mut rng: rand::rngs::StdRng,
+    ) {
+        use rand::Rng as _;
+        const PIECES: &[&str] = &[
+            "- item ^b-1\n",
+            "  - [ ] child #tag\n",
+            "    - [x] done [[2026-01-02]]\n",
+            "# Heading\n",
+            "```rust\n",
+            "```\n",
+            "---\n",
+            "tags: [a, b]\n",
+            "> quote\n",
+            "| a | b |\n",
+            "{{tasks: #a}}\n",
+            "1. one\n",
+            "\n",
+            "[[Page]] ",
+            "((b-1)) ",
+            "#a/b ",
+            "`code` ",
+            "text ",
+            "اردو ",
+            "🙂",
+            "*",
+            "_",
+            "[",
+            "](x)",
+            "`",
+            "  ",
+            "\t",
+        ];
+        cx.update(|cx| crate::editor_host::init(cx).unwrap());
+        // Every kind of row is on the page before the first edit, so the edits land among
+        // nested blocks, tasks, tags, links, a fence, and front matter.
+        let mut text = String::from(
+            "---\ntags: [a]\n---\n# Plan\n- item ^b-1\n  - [ ] child #tag\n    - [x] done [[2026-01-02]]\n```rust\nfn main() {}\n```\n> quote ((b-1))\n",
+        );
+        let buffer = cx.update(|cx| crate::markdown::buffer(&text, cx));
+        cx.executor().run_until_parked();
+        let start = cx.update(|cx| buffer.read(cx).snapshot());
+        let start = index_snapshot(&start, &text).unwrap();
+        assert!(
+            start.blocks.iter().any(|block| block.depth > 1)
+                && !start.links.is_empty()
+                && !start.tagged.is_empty()
+                && !start.front_tags.is_empty()
+                && !start.tasks.is_empty(),
+            "the starting page lacks a kind of row: {start:?}"
+        );
+        let mut boundary = |text: &str, from: usize, to: usize| {
+            let mut offset = rng.random_range(from..=to.min(text.len()));
+            while !text.is_char_boundary(offset) {
+                offset -= 1;
+            }
+            (
+                offset,
+                rng.random_range(0..PIECES.len()),
+                rng.random_bool(0.3),
+            )
+        };
+        for step in 0..40 {
+            let (start, piece, delete) = boundary(&text, 0, usize::MAX);
+            let end = if delete {
+                boundary(&text, start, start + 12).0.max(start)
+            } else {
+                start
+            };
+            let piece = if end > start && piece % 2 == 0 {
+                ""
+            } else {
+                PIECES[piece]
+            };
+            buffer.update(cx, |buffer, cx| {
+                buffer.set_sync_parse_timeout(None);
+                buffer.edit([(start..end, piece)], None, cx);
+            });
+            text.replace_range(start..end, piece);
+            cx.executor().run_until_parked();
+            let snapshot = cx.update(|cx| buffer.read(cx).snapshot());
+            assert_eq!(snapshot.text(), text);
+            let edited = index_snapshot(&snapshot, &text).unwrap();
+            let work = cx.update(|cx| analyze(text.clone(), cx));
+            let fresh = cx.background_executor.spawn(work).await.unwrap();
+            assert_eq!(
+                edited, fresh,
+                "edit {step} ({start}..{end} -> {piece:?}) left the page {text:?} indexed unlike a fresh parse"
+            );
+        }
+    }
 }
 
 /// The references and Markdown URL ranges a rename or move rewrites in `text`, from the editor's

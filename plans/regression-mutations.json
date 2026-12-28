@@ -289,5 +289,44 @@
         "to": "self.creating_at(&path) && false"
       }
     ]
+  },
+  {
+    "commit": "4511bac1b37a",
+    "what": "adjacent deletions overlap",
+    "edits": [
+      {
+        "file": "crates/quire_core/src/tag_edits.rs",
+        "from": "if edit.replacement.is_empty() && edit.range.start + 1 == taken {",
+        "to": "if false && edit.replacement.is_empty() && edit.range.start + 1 == taken {"
+      }
+    ],
+    "tests": [
+      "tag_edits_are_ordered_apart_and_rewrite_the_page"
+    ]
+  },
+  {
+    "commit": "4511bac1b37a",
+    "what": "rename cuts by the key's length",
+    "edits": [
+      {
+        "file": "crates/quire_core/src/tag_edits.rs",
+        "from": "        let nested_part = bare\n            .match_indices('/')\n            .nth(parent.matches('/').count())\n            .map_or(\"\", |(start, _)| &bare[start..]);\n",
+        "to": "        let units: Vec<u16> = bare.encode_utf16().skip(parent.encode_utf16().count()).collect();\n        let nested_part = String::from_utf16_lossy(&units);\n"
+      }
+    ],
+    "tests": [
+      "a_rename_keeps_exactly_the_nested_part"
+    ]
+  },
+  {
+    "commit": "d34652d3f667",
+    "what": "carriage return joins a line feed",
+    "edits": [
+      {
+        "file": "crates/quire_core/src/source_text.rs",
+        "from": "    if piece.starts_with('\\n') {\n",
+        "to": "    if false && piece.starts_with('\\n') {\n"
+      }
+    ]
   }
 ]

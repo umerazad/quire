@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "verify:vendor": "bun tools/verify-vendor.ts",
+    "verify:oracle": "bun tools/verify-oracle.ts",
     "dev": "bun tools/run.ts",
     "test:reference": "node node_modules/vitest/vitest.mjs run tests/reference",
     "test:storage-crash": "node tools/test-storage-crash.ts",
