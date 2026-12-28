@@ -16,3 +16,15 @@ serde_json = { workspace = true, features = ["unbounded_depth", "float_roundtrip
 ryu-js = "=1.0.2"
 regex = { workspace = true, features = ["unicode-gencat"] }
 icu_collator = "=2.3.0"
+
+# The same in every Quire crate; tools/guardrails.ts checks that. `workspace = true` would bring in
+# Zed's table, which turns off every clippy::style lint.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+dbg_macro = "deny"
+disallowed_methods = "deny"
+todo = "deny"

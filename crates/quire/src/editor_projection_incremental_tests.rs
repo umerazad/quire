@@ -20,7 +20,11 @@ pub(super) fn task_page(lines: usize) -> String {
 }
 
 fn page_window(text: &str, cx: &mut TestAppContext) -> gpui::WindowHandle<NotebookWindow> {
-    cx.update(|cx| cx.remove_global::<PagesOpenInSource>());
+    cx.update(|cx| {
+        if cx.has_global::<PagesOpenInSource>() {
+            cx.remove_global::<PagesOpenInSource>();
+        }
+    });
     let window = cx.add_window(|window, cx| {
         let buffer = crate::markdown::buffer(text, cx);
         let analysis = cx.new(|cx| crate::page_analysis::PageAnalysis::new(buffer, cx));
@@ -273,4 +277,43 @@ fn edits_refold_as_a_whole_refold_would_before_and_after_the_parse(cx: &mut Test
         keys(window, key, cx);
         check(window, what, cx);
     }
+}
+
+/// The allocations of one keystroke, its effects, and the frame that shows it, on a task page of
+/// `lines` lines.
+fn key_work(lines: usize, set_up: &str, key: &str, cx: &mut TestAppContext) -> u64 {
+    let window = page_window(&task_page(lines), cx);
+    keys(window, set_up, cx);
+    crate::test_work::least(5, |_| {
+        crate::test_work::allocations(|| keys(window, key, cx))
+    })
+}
+
+/// Moving the caret costs the same on a page eight times as long, and typing grows only by the
+/// parse of the longer page: no fold, tag, or guard is redone for lines the key left alone.
+#[gpui::test]
+fn a_keystroke_does_not_redo_the_page(cx: &mut TestAppContext) {
+    cx.update(|cx| init(cx).expect("editor initialization"));
+    let mut over = Vec::new();
+    for (what, set_up, key, per_line) in [
+        ("a caret move", "2 0 j", "j", 2),
+        ("typing a letter", "2 0 j shift-a", "q", 130),
+    ] {
+        let (short, long) = (
+            key_work(90, set_up, key, cx),
+            key_work(720, set_up, key, cx),
+        );
+        eprintln!("{what}: {short} allocations on 90 lines, {long} on 720");
+        if long > short + short / 4 + per_line * 630 {
+            over.push(format!(
+                "{what}: {short} allocations on 90 lines, {long} on 720"
+            ));
+        }
+    }
+    assert!(
+        over.is_empty(),
+        "a keystroke does work for the whole page; look for folds, highlights, or blocks rebuilt \
+         rather than compared:\n{}",
+        over.join("\n")
+    );
 }

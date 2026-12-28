@@ -191,3 +191,50 @@ async fn a_closed_page_saved_after_the_preview_refuses_the_whole_edit(cx: &mut T
     assert_eq!(run(&notebook, plan, cx).await, Err(STALE_PREVIEW.into()));
     assert_eq!(stored(&notebook.store, "Open"), "- #area one\n");
 }
+
+/// A bulk edit's text holds the page's unsaved typing. Whatever the page is doing when the edit
+/// starts, that typing lands once: a save that waited behind a recovery recording was held back, and
+/// merging the edit into the older version kept the typing twice.
+#[gpui::test]
+async fn typing_lands_once_whatever_the_page_is_doing_when_a_bulk_edit_starts(
+    cx: &mut TestAppContext,
+) {
+    use crate::page_persistence::PagePersistence;
+    type Start = fn(&mut PagePersistence, &mut gpui::Context<PagePersistence>);
+    let doing: [(&str, Start); 4] = [
+        ("nothing", |_, _| {}),
+        ("recording recovery", |page, cx| page.recover(cx)),
+        ("saving", |page, cx| page.save(cx)),
+        ("merging", |page, cx| page.store_moved(cx)),
+    ];
+    let names = doing.map(|(name, _)| format!("Page {}", name.replace(' ', "")));
+    let pages: Vec<(&str, &str)> = names
+        .iter()
+        .map(|name| (name.as_str(), "- #area one\n"))
+        .collect();
+    let mut notebook = notebook(&pages, cx).await;
+    let buffers: Vec<_> = names
+        .iter()
+        .map(|name| open(&mut notebook, name, cx))
+        .collect();
+    for buffer in &buffers {
+        buffer.update(cx, |buffer, cx| {
+            buffer.edit([(12..12, "typed\n")], None, cx)
+        });
+    }
+    let plan = preview(&notebook, Some("job"), cx).await.unwrap();
+    let open = notebook.session.open_pages();
+    for ((_, start), name) in doing.iter().zip(&names) {
+        let persistence = cx.read(|cx| {
+            let page = open.iter().find(|page| page.read(cx).id() == name);
+            page.unwrap().read(cx).persistence().unwrap().clone()
+        });
+        persistence.update(cx, start);
+    }
+    assert_eq!(run(&notebook, plan, cx).await, Ok(names.len()));
+    for ((name, _), (page, buffer)) in doing.iter().zip(names.iter().zip(&buffers)) {
+        let shown = cx.read(|cx| buffer.read(cx).text());
+        assert_eq!(shown, "- #job one\ntyped\n", "while {name}");
+        assert_eq!(stored(&notebook.store, page), shown, "while {name}");
+    }
+}

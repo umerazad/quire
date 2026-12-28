@@ -3,10 +3,10 @@
 
 use super::*;
 use gpui::TestAppContext;
+use net::UnixStream;
 use std::{
     cell::Cell,
     io::{BufRead as _, BufReader, Write as _},
-    os::unix::net::UnixStream,
     sync::{Arc, Mutex},
 };
 
@@ -134,8 +134,9 @@ fn writes_a_private_bridge_file_and_socket_and_removes_both_on_stop(cx: &mut Tes
             .as_str()
             .is_some_and(|token| token.len() == 64 && hex::decode(token).is_ok())
     );
-    use std::os::unix::fs::PermissionsExt as _;
+    #[cfg(unix)]
     for path in [&bridge.file, &bridge.socket] {
+        use std::os::unix::fs::PermissionsExt as _;
         let mode = std::fs::metadata(path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "{}", path.display());
     }
@@ -356,10 +357,7 @@ fn times_out_an_app_that_does_not_answer(cx: &mut TestAppContext) {
     crate::test_wait::until(
         cx,
         Duration::from_millis(5),
-        |cx| {
-            cx.run_until_parked();
-            cx.executor().advance_clock(Duration::from_secs(1));
-        },
+        crate::test_wait::advance(Duration::from_secs(1)),
         |_| reply.lock().unwrap().is_some(),
         |_| "the bridge to time out".into(),
     );

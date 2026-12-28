@@ -3,7 +3,7 @@ use super::workspace_tests::reopen;
 use editor::Editor;
 use gpui::{Entity, TestAppContext};
 
-fn write_editor(notebook: &Notebook, cx: &mut TestAppContext) -> Entity<Editor> {
+pub(super) fn write_editor(notebook: &Notebook, cx: &mut TestAppContext) -> Entity<Editor> {
     wait_until(cx, "the page editor", |cx| {
         read(notebook, cx, |view, _| view.editor.is_some())
     });
@@ -17,7 +17,7 @@ fn write_editor(notebook: &Notebook, cx: &mut TestAppContext) -> Entity<Editor> 
     })
 }
 
-fn show_written(notebook: &Notebook, cx: &mut TestAppContext) {
+pub(super) fn show_written(notebook: &Notebook, cx: &mut TestAppContext) {
     wait_until(cx, "the page editor", |cx| {
         read(notebook, cx, |view, _| view.editor.is_some())
     });
@@ -35,8 +35,37 @@ fn shown(editor: &Entity<Editor>, cx: &mut TestAppContext) -> String {
     editor.update(cx, |editor, cx| editor.display_snapshot(cx).text())
 }
 
-fn saved_folds(notebook: &Notebook) -> String {
+pub(super) fn saved_folds(notebook: &Notebook) -> String {
     std::fs::read_to_string(notebook.path.with_file_name("quire-folds.json")).unwrap_or_default()
+}
+
+/// An item another view, such as a zoom, adds at the end of a collapsed block's children is hidden
+/// with them.
+#[gpui::test]
+fn a_fold_covers_what_another_view_adds_to_its_block(cx: &mut TestAppContext) {
+    let page = "- Parent ^p\n  - Child\n- Last\n";
+    let notebook = open_notebook(&[("s", "Source.md", page)], "s", cx);
+    show_written(&notebook, cx);
+    let editor = write_editor(&notebook, cx);
+    notebook
+        .window
+        .update(cx, |view, window, cx| {
+            view.focus_active(window, cx);
+            window.focus(&gpui::Focusable::focus_handle(editor.read(cx), cx), cx);
+        })
+        .unwrap();
+    draw(&notebook, cx);
+    cx.simulate_keystrokes(notebook.window.into(), "g g z c");
+    assert_eq!(shown(&editor, cx), "Parent⋯\nLast\n");
+    let end = editor::MultiBufferOffset(page.find("\n- Last").unwrap());
+    editor.update(cx, |editor, cx| {
+        editor.buffer().update(cx, |buffer, cx| {
+            buffer.edit([(end..end, "\n  - New")], None, cx)
+        })
+    });
+    wait_until(cx, "the fold to cover the new item", |cx| {
+        shown(&editor, cx) == "Parent⋯\nLast\n"
+    });
 }
 
 /// A fold made in a zoom is saved with the page's, and a page view that keeps editing does
@@ -220,4 +249,29 @@ fn folds_made_in_a_zoom_reach_the_page_view_at_once(cx: &mut TestAppContext) {
     wait_until(cx, "the page view to open Child", |cx| {
         shown(&editor, cx) == "Parent\n  Child\n    Grand\nLast\n"
     });
+}
+
+/// Expanding the only collapsed block of a zoom, the first change made in it, reaches the page's
+/// view: the zoom opened with that fold, so nothing had told it folds could change.
+#[gpui::test]
+fn expanding_the_last_fold_in_a_zoom_reaches_the_page_view(cx: &mut TestAppContext) {
+    let page = "- Parent ^p\n  - Child ^c\n    - Grand\n- Last\n";
+    let notebook = open_notebook(&[("s", "Source.md", page)], "s", cx);
+    show_written(&notebook, cx);
+    let editor = write_editor(&notebook, cx);
+    notebook
+        .window
+        .update(cx, |view, window, cx| {
+            view.focus_active(window, cx);
+            window.focus(&gpui::Focusable::focus_handle(editor.read(cx), cx), cx);
+        })
+        .unwrap();
+    draw(&notebook, cx);
+    let zoom = super::tests::key(".");
+    cx.simulate_keystrokes(notebook.window.into(), &format!("g g j z c k {zoom}"));
+    draw(&notebook, cx);
+    assert_eq!(shown(&editor, cx), "Parent\n  Child⋯\nLast\n");
+    cx.simulate_keystrokes(notebook.window.into(), "z shift-r");
+    draw(&notebook, cx);
+    assert_eq!(shown(&editor, cx), "Parent\n  Child\n    Grand\nLast\n");
 }

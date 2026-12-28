@@ -35,7 +35,7 @@ fn open_dated(saves: &[(&str, &str, &str, u64)], first: &str, cx: &mut TestAppCo
     drop(store);
     let mut session = NotebookSession::open(path.clone(), "nb".into(), "local".into()).unwrap();
     let page = cx.update(|cx| session.open_page(first.into(), cx));
-    let window = cx.add_window(|window, cx| {
+    let window = super::tests::show(cx, |window, cx| {
         StoredWindow::new(session, page.clone(), path.clone(), "nb".into(), window, cx)
     });
     let notebook = Notebook {

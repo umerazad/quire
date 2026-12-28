@@ -620,6 +620,10 @@ pub fn export_for_reveal(
     #[cfg(windows)]
     if let Ok(metadata) = std::fs::metadata(&target) {
         let mut permissions = metadata.permissions();
+        #[expect(
+            clippy::permissions_set_readonly_false,
+            reason = "Windows only, where this clears the read-only attribute and opens nothing to others"
+        )]
         permissions.set_readonly(false);
         std::fs::set_permissions(&target, permissions).map_err(failed)?;
     }

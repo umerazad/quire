@@ -1,0 +1,134 @@
+commit	class	breakage	guards	prevents	evidence
+850337b33659	flaky test	Wait for open pages to merge in tag and task write tests	gate:late-replies	yes	reasoned
+9a8d44bb2136	flaky test	Document pointer menus and record NR16.2 proof notes	test:shift_f10_outside_files_opens_the_active_tab_menu	no	replayed
+fbb16e350870	flaky test	Wait for the previewed page to load before reading its source	gate:late-replies gate:random-seed	yes	replayed
+d346a429d9a6	flaky test	Share the open-notebook window lookup and pace switch tests	rule:racing-clock	yes	reasoned
+d8ec97f9e0c3	flaky test	Wait up to 60 s for background work in tests, from one constant	rule:test-deadline	yes	replayed
+ec53b70dbc77	flaky test	Check the restored window's backup message before its schedule ticks	-	no	reasoned
+c98499b53484	flaky test	Move the remaining test deadline loops onto test_wait::until	rule:test-deadline clippy:std::thread::sleep	yes	replayed
+1573f8614770	flaky test	Wait for Format code with the shared test patience	clippy:std::thread::sleep	yes	reasoned
+3d6913d327b6	flaky test	Let the showcase tests wait on the sample PDF's own thread	gate:suite	yes	replayed
+7b499c84045a	flaky test	Read only finished lines of the fake CLI's call log	-	no	reasoned
+53b95da2eed6	flaky test	Wait for the reference row instead of the panel's first answer	-	no	reasoned
+0a4f42592ff2	flaky test	Wait for every linking page before checking linked reference order	-	no	reasoned
+a182eb7842a3	flaky test	Settle stored-window tests on the index sync's announcement	-	no	reasoned
+2022f40957f1	flaky test	Wait for the index before the folder block move test moves	-	no	reasoned
+f137b2b5878f	flaky test	Check the folder block move only after the whole write	-	no	reasoned
+848be4597067	flaky test	Hold the formatter so the progress test checks state, not speed	test:a_held_formatter_answers_only_after_the_hold_drops	no	reasoned
+988145b8f218	flaky test	Merge main into NR20 templates	-	no	reasoned
+baf2590e8034	crash	Render page links and live block previews in Write	rule:fold-placeholder type:crates/quire/src/placeholder.rs#hidden test:write_renders_page_links_and_live_block_previews_that_open_on_click test:references_render_as_labels_previews_or_full_embeds	yes	replayed
+0deb7eb24ef4	crash	Read open pages through the session when editors ask	gate:suite	yes	reasoned
+2b6074ab7236	crash	Keep fold placeholders whole when soft wrap runs before layout	test:test_unmeasured_fold_placeholder_is_never_split_by_a_wrap	no	reasoned
+a46fef6f3fe6	crash	Stop the spell checker crashing on rows that end after a fold	rule:endless-column test:every_write_row_end_is_found_without_overflow	yes	replayed
+089fcdeb0d7b	lost click	Keep inline control clicks across refolds with stable element IDs	rule:fold-placeholder type:crates/quire/src/placeholder.rs#hidden	yes	replayed
+068bc162cd7b	lost click	Give media headers a stable element ID across refolds	rule:fold-placeholder type:crates/quire/src/placeholder.rs#hidden	yes	replayed
+ac77ddb1889d	lost click	Float indexing progress so it never moves the page under a click	test:indexing_progress_never_moves_the_page_under_the_pointer	no	reasoned
+aea3055719f1	keys and focus	Keep focus where the user moved it while a page loads	test:any_shortcuts_in_any_order_keep_focus_and_save_what_is_shown gate:late-replies test:a_page_that_loads_after_focus_moves_leaves_focus_where_it_went	yes	replayed
+47c3eea74941	keys and focus	Keep Vim Insert keys in dialogs instead of sending them to the page	test:any_shortcuts_in_any_order_keep_focus_and_save_what_is_shown test:vim_insert_keys_in_a_dialog_stay_in_the_dialog	yes	replayed
+bc85a30c11d9	keys and focus	Save the zoomed page when its zoom holds focus	test:a_focused_zoom_counts_as_its_page_holding_focus	no	reasoned
+fc803ba3ed0d	keys and focus	Move the caret across embeds and keep declined embed commands out of the host	rule:editor-action test:embeds_follow_a_renamed_source_page test:deleting_the_embedded_block_then_its_page_leaves_unresolved_headers	yes	reasoned
+9974293b9b9d	keys and focus	Let notebook Ctrl keys win over Vim inside a page off macOS	test:every_quire_key_that_applies_in_a_page_reaches_quire test:notebook_ctrl_keys_win_over_vim_inside_a_page	yes	replayed
+695954f4be9b	keys and focus	Let Enter in Find in PDF move between matches	test:find_and_selection_read_the_stored_pdf_text	no	reasoned
+f76a61a77c9c	keys and focus	Create new folders on disk and add New page and New folder to FILES	test:press_files_heading_button test:the_files_heading_new_folder_creates_the_folder_on_disk	no	reasoned
+2fa905328699	keys and focus	Make the Linux test run pass by pressing each platform's keys	gate:suite rule:mac-only-key	yes	reasoned
+48cc58115a6c	keys and focus	Initialize the editor host once and keep Vim's caret on a character before IDs	test:vim_repeats_and_puts_whole_blocks_once test:vim_dot_repeats_opened_text_that_contains_o	yes	replayed
+21aa3c97adb4	state and order	Merge task semantics (NR18) and fix carets jumping after block moves	test:moved_blocks_keep_the_caret_when_the_parse_lags	no	reasoned
+eee74774c0f1	state and order	Drop a deleted tag's icon before the page analysis catches up	-	no	reasoned
+3f203d10f483	state and order	Settle a followed rename when the page list refresh shows it	test:a_page_list_that_shows_the_move_stops_following_it_without_another_index_change	no	replayed
+e96295b9ffd2	state and order	Follow a rename until the page list shows its new title	test:a_rename_is_followed_until_the_page_list_shows_its_new_title	no	reasoned
+ed6d4c5a5c94	state and order	Merge profiles, close coordination, and single instance (NR33)	test:a_close_waits_quietly_for_slow_work_and_then_finishes_on_its_own test:an_unavailable_service_is_explained_after_patience_and_close_anyway_closes	no	reasoned
+81b239ef08ff	state and order	Leave an in-flight create of today's page to open it	test:a_command_pressed_twice_ends_as_if_pressed_once gate:late-replies test:opening_today_while_it_is_being_created_leaves_that_create_to_open_it	yes	replayed
+4333f393a0b7	state and order	Refuse a second create of one title that races the first	test:racing_creates_make_one_page_for_each_path test:simultaneous_creates_of_one_title_make_one_page	yes	replayed
+2b2380b6f715	state and order	Refuse a page create whose path a live page took meanwhile	test:racing_creates_make_one_page_for_each_path test:opening_today_twice_at_once_makes_one_daily_page test:simultaneous_creates_beside_a_renamed_page_make_one_page	yes	replayed
+c3b6f40dd963	state and order	Keep a page's analyzed rows until its new save is analyzed	test:any_history_answers_as_a_fresh_index_does test:a_saved_page_keeps_its_analyzed_rows_until_its_new_save_is_analyzed	yes	replayed
+3932ca98db47	state and order	Index task rows with date sources and serve the Tasks board query	test:any_history_answers_as_a_fresh_index_does test:due_next_and_done_lists_follow_the_reference_counts_and_order test:upcoming_lists_the_next_week_soonest_first_and_hides_excluded_tags	yes	replayed
+e8e4902e4edb	state and order	Filter linked references by tag, page, project, and words	test:linked_reference_filters_match_the_shared_fixture test:tokens_keep_pages_and_quotes_whole_and_split_on_javascript_whitespace	no	reasoned
+d8fb0dbfb6a2	state and order	Move pages and folders with a link-change preview in both backends	test:renaming_a_folder_page_in_place_from_files_follows_links_and_escape_keeps_it test:moving_a_page_previews_every_link_change_then_writes_them_all	no	reasoned
+a1c3d49177ce	state and order	Keep the export status line counting seconds while tokens stream	test:cancel_ends_the_run_and_writes_nothing	no	reasoned
+140f374ba7ec	state and order	Show media that arrive after their page without pressing Retry	test:a_picture_that_appears_in_the_folder_later_shows_without_retry test:a_picture_another_computer_delivers_after_its_page_shows_without_retry	no	replayed
+5559627cec8a	state and order	Search the unsaved text of open pages	test:any_history_answers_as_a_fresh_index_does test:search_reads_unsaved_text_of_open_pages_instead_of_their_last_save	yes	replayed
+6043f5a87f27	data safety	Keep crash drafts and the newest disk version through folder conflicts	test:no_text_is_lost_whatever_happens_to_a_folder test:conflicts_follow_the_newest_disk_state test:writes_never_discard_unsaved_work_from_another_session	yes	replayed
+99785878640f	data safety	Refuse to replace read-only folder notes	test:no_text_is_lost_whatever_happens_to_a_folder test:read_only_notes_are_never_replaced	yes	replayed
+16fc28947e8a	data safety	Report a file that vanishes mid-backup as a notebook change	test:folder_backups_fail_rather_than_mix_versions_when_a_note_changes_meanwhile	no	reasoned
+abbc638ef090	data safety	Hold an exclusive lock on each open notebook	test:a_second_session_on_an_open_notebook_is_refused_until_the_first_closes test:a_second_session_on_one_notebook_is_refused_and_the_first_keeps_recording	no	reasoned
+0319f72a00b0	data safety	Guard rt migration against a running rt and mismatched profiles	test:a_running_rt_is_refused_before_anything_is_copied test:a_quire_profile_holding_another_notebook_keeps_it_and_its_backup_folder	no	reasoned
+6d1d48218e54	data safety	Read rt's foreign_drafts provenance so a recovered draft is imported once	test:a_draft_the_reference_app_recovered_from_another_computer_is_imported_once	no	reasoned
+5583d721a37d	data safety	Copy attachments into notebook exports and export unsaved typing	test:a_quire_notebook_export_copies_attachments_and_links_them_from_each_page test:a_quire_page_export_points_attachment_links_at_the_stored_files	no	reasoned
+55c06669b53c	data safety	Tighten bundle provenance, signing checks, and notices after review	-	no	reasoned
+e50613192708	data safety	Name the conflict when closing with unrecorded typing in a conflicted page	test:closing_during_a_conflict_with_unrecorded_typing_names_the_conflict	no	reasoned
+eaf86b78b501	data safety	Keep the instance socket bindable under long data folders	test:long_data_folders_put_the_socket_in_the_temporary_folder	no	reasoned
+f5b59251b583	editing	Keep spaces typed before a hidden block ID	test:typed_text_lands_where_the_caret_shows test:type_words_at_the_end_of_an_embedded_block test:spaces_typed_at_the_end_of_an_embedded_block_stay	yes	replayed
+60157d25d89e	editing	Never pair a blank line with a changed line in Tidy	-	no	reasoned
+7c76a836cf06	editing	Hang wrapped list rows under their text instead of the bullet	test:wrapped_list_lines_hang_under_their_text test:wrapped_rows_count_tab_stops_and_leave_code_alone	no	reasoned
+9648384d3f58	editing	Save folds made in zooms and embeds, and bind Ctrl-Backspace off macOS	test:every_view_of_a_page_agrees_on_its_folds test:folds_made_in_a_zoom_are_saved_with_the_page	yes	replayed
+5a450f13357e	editing	Carry fold changes to a page's other views as they happen	test:every_view_of_a_page_agrees_on_its_folds test:folds_made_in_a_zoom_reach_the_page_view_at_once	yes	replayed
+b996f7208c1f	editing	Port rt's zoom, embed, undo and heading editor cases	test:backspace_does_not_merge_lines_in_a_block_embed test:a_typed_dash_never_turns_the_line_above_into_a_heading	no	reasoned
+7efe29d7794d	editing	Give copied block IDs fresh ones and keep Vim yank and put whole in Write	test:a_pasted_copy_shares_no_id test:pasted_ids_another_page_has_become_fresh test:inserted_copies_of_page_ids_are_duplicates	yes	replayed
+2dcdd2d94205	editing	Copy pasted blocks with fresh IDs and move cut blocks with theirs	test:moving_blocks_between_pages_keeps_every_id test:a_copy_pasted_on_its_page_takes_fresh_ids_and_its_references_follow_it test:a_cut_pasted_on_its_page_keeps_its_ids_and_a_second_paste_copies	yes	replayed
+6d7901cc1cd5	editing	Run task commands at every caret	test:task_commands_act_at_every_caret test:task_commands_act_at_every_caret_in_one_undo_step	yes	replayed
+a08a827ee0e3	editing	Repeat o and O with their text and shift sibling subtrees with Vim counts	test:vim_repeats_and_puts_whole_blocks_once test:vim_dot_repeats_opening_a_block_with_its_text test:vim_counts_and_visual_shifts_move_sibling_subtrees	yes	reasoned
+4969bf155242	editing	Stop Cmd-Backspace at text start and close links on Enter	test:link_pairs_delete_together_and_enter_steps_out test:cmd_backspace_stops_at_the_text_start	no	reasoned
+5823b6391702	editing	Renumber numbered lists after plain edits	test:bugs_the_laws_found_stay_fixed test:numbered_lists_renumber_after_plain_edits	no	replayed
+186e25487a2c	editing	Bind the platform's text keys and stop line-end selections before hidden IDs	test:alt_backspace_at_a_block_start_merges_into_the_block_above test:line_end_keys_stop_before_a_hidden_id_and_collapsed_children	no	reasoned
+cf002cf8217b	editing	Add task shortcuts and stamped checkbox toggles in page editors	test:shortcut_makes_a_task_at_the_caret_and_keeps_the_id_and_caret test:cycling_and_toggling_change_state_tags_and_stamps_in_single_undo_steps	no	reasoned
+e2e32a3e20b1	editing	Draw Write without gutter fold arrows or a current-line band	test:empty_last_block_draws_its_bullet_on_its_own_line test:write_draws_no_gutter_fold_arrows_or_current_line_band	no	reasoned
+933616b1ab2a	editing	Polish Write task lines and tag pills, add quick due date controls	test:icons_replace_the_hash_and_roam_tags_are_pills test:a_done_tag_is_a_whole_tag	no	reasoned
+572e921a176c	editing	Lay the notebook window out as rt does and draw one editor per page	test:a_page_pane_draws_one_editor_across_the_pane test:the_write_and_source_switch_changes_the_page_editor	no	reasoned
+edaa1d0f7b43	editing	Scroll the host to keep the caret in sight inside a tall embed	test:keys_in_an_embed_leave_the_page_around_it_alone test:opening_a_line_on_an_embeds_last_line_stays_in_the_embed test:the_host_scrolls_to_keep_the_caret_in_a_tall_embed_visible	yes	replayed
+4b80a68d22b7	editing	Offer list styles and the page menu in zooms and embeds	test:list_styles_stay_in_the_menu_of_zooms_and_embeds	no	reasoned
+4445de51df9c	editing	Zoom the Settings, Help, migration, and README windows with View zoom	test:zoom_reaches_the_settings_help_migration_and_readme_windows	no	reasoned
+e3dfeaa91bfb	editing	Resolve the README sample's references, embeds, and tags in the sample	test:the_readme_pane_resolves_in_its_own_notebook_never_this_one test:the_sample_resolves_its_own_references_and_embeds	no	reasoned
+08d16e5296e5	editing	Show an open-file button for wiki embeds of other files	test:a_file_embed_opens_the_file_with_the_system test:file_embeds_end_in_an_extension_other_than_markdown	no	reasoned
+d9c89b57698d	parser	Derive Lezer block boundaries from native Markdown syntax	test:incrementally_edited_blocks_match_the_frozen_page_index_vectors	yes	reasoned
+3fbfc5d366d9	parser	Interrupt paragraphs with tables as Lezer does	test:incrementally_edited_blocks_match_the_frozen_page_index_vectors	yes	reasoned
+531fafca04b6	parser	Match Lezer's list interrupt rule and EOF markers in the scanner	test:structural_commands_lose_nothing_and_undo_in_one_step test:changed_analysis_has_a_new_version test:an_embed_of_an_item_above_an_empty_child_resolves	yes	replayed
+738409433ccb	parser	Find literal carets by walking down injected syntax layers	test:outline_commands_match_rt_parity_vectors test:carets_in_an_injected_code_span_are_literal	no	replayed
+b925fef7b471	parser	Check outline commands against rt's parity vectors	test:outline_commands_match_rt_parity_vectors	yes	reasoned
+1c0a1d086c16	parser	Match Lezer on fences at EOF and fences closed after text	test:changed_analysis_has_a_new_version test:incrementally_edited_blocks_match_the_frozen_page_index_vectors	yes	replayed
+7eb4320deb9e	parser	Pass the app's analyzer version to index_queries and keep launches when it fails	-	no	reasoned
+cc3efa9e6296	parser	Refresh the frozen workspace.ts and check namespaceOf against vectors	test:namespaces_match_the_reference_namespace_of_vectors	no	reasoned
+f067dccfa4cb	media	Serialize whole PDFium operations across documents	test:stored_pdfs_on_many_threads_keep_their_pages_and_text	no	reasoned
+1abaa6e065b3	media	Pin the PDF page-bounds canvas to its page so presses hit the right page	test:a_mouse_drag_selects_across_pdf_pages_and_copies_with_a_break_between_them	no	replayed
+7011c9a6ea84	media	Keep the note still while the scroll wheel moves a PDF's pages	test:the_scroll_wheel_over_a_pdf_scrolls_its_pages_not_the_page_around_it	no	replayed
+9dbfbd52cdde	media	Release PDF page textures when a PDF view closes	-	no	reasoned
+d8b09ce17b49	media	Refit media on window resize and insert dropped files at the drop point	test:dropping_files_on_a_page_attaches_them_where_they_drop test:pictures_refit_their_blocks_when_the_window_narrows_and_widens	no	reasoned
+e60396092f80	media	Animate GIFs inline and draw SVG text in the computer's fonts	test:an_animated_gif_shows_every_frame test:animated_gifs_keep_every_frame_and_its_delay	no	reasoned
+5df980008370	media	Draw the sidebar icons and match rt's width and file highlight in captures	rule:icon-path type:crates/quire/src/quire_assets.rs#QuireIcon	yes	replayed
+15281da23aa1	media	Merge the capture tool and Quire themes, then fix what the capture showed	rule:icon-path type:crates/quire/src/quire_assets.rs#QuireIcon	yes	replayed
+19fd92f550b3	platform	Serve single instance and the notebook bridge on every OS through Zed's net sockets	rule:unix-socket gate:windows test:an_app_that_takes_too_long_is_reported_as_slow_and_a_vanished_one_as_closed test:a_launch_that_never_finishes_its_line_holds_up_no_other_launch	yes	replayed
+f86ceed8b4fa	platform	Watch whole folder trees on Linux as Zed's worktree does	test:every_directory_but_dot_directories_is_registered_and_new_ones_join	no	reasoned
+f96fa0e6dae8	platform	Let Arabic text fall back to the bundled Naskh on Windows and test the Linux fallback	test:arabic_falls_back_to_naskh test:naskh_ends_the_editor_fallbacks	no	reasoned
+9813f300051d	platform	Gate the tests that set Unix mode bits to Unix	gate:windows	yes	reasoned
+776c732fe152	platform	Draw window buttons where Linux compositors offer no title bar	test:windows_the_system_frames_get_no_quire_buttons	no	reasoned
+4cd713bc7091	platform	Close the Windows and Linux packaging gaps: console, icon, and app ID	test:windows_carry_the_app_id_the_linux_desktop_entry_is_named_after	no	reasoned
+679da4937d92	slowdown	Batch syncs in folder-notebook changes across notes	test:a_change_across_notes_makes_the_same_number_of_full_syncs_for_any_note_count test:a_rename_interrupted_at_each_batch_boundary_finishes_once_with_history_kept_once	yes	reasoned
+deee2858b68f	slowdown	Analyze index batches in parallel and store each batch in one commit	test:storing_and_opening_do_not_repeat_work_for_each_page test:a_batch_of_analyses_stores_each_page_as_put_does	yes	replayed
+f87985e3212f	slowdown	Build the Files tree once per page list instead of twice a frame	test:frames_and_keys_cost_the_same_in_a_larger_notebook test:the_files_tree_is_rebuilt_only_when_its_pages_or_folders_change	yes	replayed
+01aae79ecb04	slowdown	Write a batch's search rows in one statement so FTS5 flushes once	test:storing_and_opening_do_not_repeat_work_for_each_page	yes	replayed
+144b86bd4e7a	slowdown	Resolve task link names from one page query instead of one per name	test:queries_do_not_slow_down_as_the_notebook_grows test:the_page_resolver_answers_as_resolve_page_does	yes	replayed
+81c9bc15adee	slowdown	Tell views about a rebuilding index at most once a second	test:a_rebuild_tells_views_once_a_second_and_when_it_finishes	no	reasoned
+afd2f1173f9e	slowdown	Skip the index integrity scan when the file is as a sealed session left it	test:storing_and_opening_do_not_repeat_work_for_each_page test:an_idle_index_is_sealed_so_the_next_open_skips_its_full_scan test:a_sealed_index_opens_without_a_full_scan_until_its_file_changes	yes	replayed
+31a114f78277	slowdown	Resolve block references without copying every page into a temporary index	test:queries_do_not_slow_down_as_the_notebook_grows test:block_lookups_search_indexes_instead_of_copying_the_page_view	yes	reasoned
+db37fcbfdc60	slowdown	Seal the index on quit and when it closes	test:storing_and_opening_do_not_repeat_work_for_each_page test:closing_an_index_seals_its_last_changes	yes	replayed
+33a0ab076744	slowdown	Tally saved tags once per save instead of on every tag completion	test:queries_do_not_slow_down_as_the_notebook_grows test:tag_counts_follow_open_pages_and_saves_while_saved_tags_are_tallied_once	yes	replayed
+8631f3ea2876	slowdown	Read only linked tasks in full when listing a page's linked tasks	test:queries_do_not_slow_down_as_the_notebook_grows	yes	replayed
+b248d7949e8d	slowdown	Parse a page's blocks for tag links only when it has tags to link	test:a_page_without_tags_is_not_parsed_into_blocks_to_link_them	no	reasoned
+112989353d7e	slowdown	Read only what search, the task board, linked tasks, and tags return	test:queries_do_not_slow_down_as_the_notebook_grows test:search_ranking_everything test:search_ranks_and_snips_as_ranking_every_match_did	yes	reasoned
+e2d37fe33aac	slowdown	Overlap first-open indexing work and checkpoint the log less during a backlog	test:a_backlog_uses_bulk_settings_until_it_is_sealed	no	reasoned
+037ceda32a3a	slowdown	Stop rebuilding an embed's excerpt on every keystroke	test:frames_and_keys_cost_the_same_in_a_larger_notebook test:typing_inside_the_block_does_not_rebuild_its_excerpt	yes	replayed
+6d6c45a49dd8	slowdown	Refold only what a caret move or edit changes in Write	test:a_keystroke_does_not_redo_the_page test:caret_moves_past_embeds_and_previews_refold_as_a_whole_refold_would test:check_against_whole_refold	yes	replayed
+fc3448cfdc8a	slowdown	Refold tag icons and guards by difference, and draw bullets without ordinals	rule:fold-placeholder type:crates/quire/src/placeholder.rs#hidden test:a_keystroke_does_not_redo_the_page	yes	replayed
+807693d775e8	slowdown	Defer rt history import past the first page and reread folders as a backstop	test:import_reference_history test:a_change_the_watcher_missed_is_reread_periodically_and_on_activating_the_window	no	reasoned
+9749ba9911fe	slowdown	Stream Roam JSON imports a page at a time to bound memory	test:elements_stream_as_parse_reads_them_and_errors_keep_their_order test:streamed_roam_json_imports_match_the_whole_graph_import	no	reasoned
+b8572d512937	process	Add tools/gates.sh, which fails on any red gate	gate:suite	yes	reasoned
+c25433b924ac	process	Refuse to run the gates against another checkout's build folder	gate:target-dir	yes	reasoned
+d797a8e0c9ce	process	Build for Mac, Linux and both Windows architectures with make all	gate:cargo-home	yes	reasoned
+54afbb08abc9	process	Compare the revealed copy without cloning, as clippy requires	gate:clippy	yes	reasoned
+6da27db792b6	process	Spell the remaining-history count as an if, as Clippy asks	gate:clippy	yes	reasoned
+a0b7b576d7cc	process	Name the text hit row type, as Clippy asks	gate:clippy	yes	reasoned
+601b03d7ae28	process	Name the paste copy plan apart from the Copy trait and read open pages once	gate:clippy	yes	reasoned
+351533605747	process	Put the caret on the heading a followed [[Page#Heading]] link names	gate:fmt	yes	reasoned
+2c007842bbdf	process	Expect New folder here in the folder notebook page menu	gate:suite	yes	reasoned
+02335affe0ca	help	Describe Help beside the page, profiles, backups, import, and rt migration as shipped	test:help_names_only_menu_items_that_exist	yes	reasoned
+5cc987892028	help	Add the AI commands help topic and correct two Help claims	test:topics_follow_the_reference_order test:the_ai_and_page_keys_help_names_are_bound	no	reasoned
+42f2902d1fd2	help	Add Attach… to the page toolbar and make Help match shipped controls	test:help_names_only_page_controls_quire_has test:the_toolbar_attach_button_links_chosen_files_at_the_caret	yes	reasoned

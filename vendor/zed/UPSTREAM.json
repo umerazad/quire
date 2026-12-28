@@ -280,7 +280,7 @@
     },
     {
       "path": "crates/vim/src/normal/paste.rs",
-      "change": "For views with an edit filter, put linewise text (p, P) at the cursor line's source start or end, beyond hidden syntax, under scoped Structural intent so the filter keeps the exact source position. Ordinary views, charwise and visual puts are unchanged."
+      "change": "For views with an edit filter, put linewise text (p, P) at the cursor line's source start or end, beyond hidden syntax, under scoped Structural intent so the filter keeps the exact source position. Clip the \"[\" and \"]\" marks to the buffer, since the filter may insert less than was put. Ordinary views, charwise and visual puts are unchanged."
     },
     {
       "path": "crates/vim/src/normal/repeat.rs",
@@ -324,7 +324,7 @@
     },
     {
       "path": "crates/editor/src/editor.rs",
-      "change": "Let editor addons supply source-anchored interaction regions for the visible viewport, retaining native text layout and selection. Expose clipped fragment geometry to their renderers. Emit FoldsChanged when folds are added or removed, so hosts can follow fold state from any fold command. Let an addon draw its own indent guides (Addon::indent_guides returning HostIndentGuide rows, indentation column, pixel offset, start inset, width, colour, and a test debug selector) in place of the editor's, so Write draws rt's child guides under each parent bullet. Add a per-editor show_fold_toggles override of the gutter.folds setting (carried into EditorSnapshot and the gutter width), and a current_line_highlight getter for the per-editor override, so Write turns off gutter fold arrows over its own presentation folds and the current-line band. Covered by quire's write_draws_no_gutter_fold_arrows_or_current_line_band."
+      "change": "Add Editor::set_keeps_edit_keys, with which a nested read-only editor registers its edit actions, so their keys stop there instead of editing the editor around it; off by default. Let editor addons supply source-anchored interaction regions for the visible viewport, retaining native text layout and selection. Expose clipped fragment geometry to their renderers. Emit FoldsChanged when folds are added or removed, so hosts can follow fold state from any fold command. Let an addon draw its own indent guides (Addon::indent_guides returning HostIndentGuide rows, indentation column, pixel offset, start inset, width, colour, and a test debug selector) in place of the editor's, so Write draws rt's child guides under each parent bullet. Add a per-editor show_fold_toggles override of the gutter.folds setting (carried into EditorSnapshot and the gutter width), and a current_line_highlight getter for the per-editor override, so Write turns off gutter fold arrows over its own presentation folds and the current-line band. Covered by quire's write_draws_no_gutter_fold_arrows_or_current_line_band."
     },
     {
       "path": "crates/editor/src/config.rs",

@@ -13,6 +13,7 @@
 
 use crate::markdown_blocks::Block;
 use crate::navigation::pointer_menu::{Entry, Item};
+use crate::quire_assets::QuireIcon;
 use crate::tasks::{Due, TaskContext};
 use editor::{
     Addon, Editor, FoldPlaceholder, HighlightKey, NavigationOverlayKey, TextRegion,
@@ -289,10 +290,6 @@ impl Addon for TaskLines {
     }
 }
 
-const CALENDAR: &str = "icons/quire/tasks/calendar.svg";
-const TOMORROW: &str = "icons/quire/tasks/chevron-right.svg";
-const NEXT_WEEK: &str = "icons/quire/tasks/chevrons-right.svg";
-
 /// `Mon Nov 2`, with the year when it is not this year's.
 fn day_label(iso: &str, today: &str) -> String {
     let weekday = jiff::civil::Date::strptime("%Y-%m-%d", iso)
@@ -317,7 +314,7 @@ fn due_label(name: &str, due: &Due, cx: &App) -> String {
 
 fn control(
     id: impl Into<gpui::ElementId>,
-    icon: &'static str,
+    icon: QuireIcon,
     label: String,
     cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
@@ -341,7 +338,7 @@ fn control(
             cx.stop_propagation();
         })
         .child(
-            Icon::from_path(icon)
+            icon.icon()
                 .size(IconSize::Custom(ui::rems_from_px(f32::from(size) * 0.62)))
                 .color(Color::Muted),
         )
@@ -433,7 +430,7 @@ fn controls(row: &Row, layout: &TextRegionLayout, cx: &mut App) -> AnyElement {
                 .child(
                     control(
                         ("quire-task-due-menu", ordinal),
-                        CALENDAR,
+                        QuireIcon::Calendar,
                         "Set due date".into(),
                         cx,
                     )
@@ -446,7 +443,7 @@ fn controls(row: &Row, layout: &TextRegionLayout, cx: &mut App) -> AnyElement {
                 .child(
                     control(
                         ("quire-task-due-tomorrow", ordinal),
-                        TOMORROW,
+                        QuireIcon::ChevronRight,
                         due_label("Due tomorrow", &Due::Tomorrow, cx),
                         cx,
                     )
@@ -459,7 +456,7 @@ fn controls(row: &Row, layout: &TextRegionLayout, cx: &mut App) -> AnyElement {
                 .child(
                     control(
                         ("quire-task-due-next-week", ordinal),
-                        NEXT_WEEK,
+                        QuireIcon::ChevronsRight,
                         due_label("Due next week", &Due::NextWeek, cx),
                         cx,
                     )
@@ -642,22 +639,16 @@ fn dash_boxes(text: &str, blocks: &[Block]) -> Vec<usize> {
 }
 
 fn spacer() -> FoldPlaceholder {
-    FoldPlaceholder {
-        collapsed_text: Some(" ".into()),
-        constrain_width: false,
-        merge_adjacent: false,
-        type_tag: Some(TypeId::of::<DashGuard>()),
-        render: Arc::new(|_, _, cx| {
-            let theme = theme_settings::ThemeSettings::get_global(cx);
-            let size = theme.buffer_font_size(cx);
-            let font = cx.text_system().resolve_font(&theme.buffer_font);
-            let width = cx
-                .text_system()
-                .advance(font, size, ' ')
-                .map_or(size * 0.5, |advance| advance.width);
-            div().w(width).h_full().into_any_element()
-        }),
-    }
+    crate::placeholder::glyph(TypeId::of::<DashGuard>(), ' ', |_, cx| {
+        let theme = theme_settings::ThemeSettings::get_global(cx);
+        let size = theme.buffer_font_size(cx);
+        let font = cx.text_system().resolve_font(&theme.buffer_font);
+        let width = cx
+            .text_system()
+            .advance(font, size, ' ')
+            .map_or(size * 0.5, |advance| advance.width);
+        div().w(width).h_full().into_any_element()
+    })
 }
 
 fn has_done_tag(text: &str) -> bool {

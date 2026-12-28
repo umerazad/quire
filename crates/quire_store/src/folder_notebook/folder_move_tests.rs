@@ -187,6 +187,7 @@ fn a_folder_that_cannot_move_leaves_everything_and_no_journal() {
     assert_untouched(&opened);
 }
 
+#[cfg(unix)]
 fn edits_to(folder: &str) -> Vec<Edit> {
     edits()
         .into_iter()

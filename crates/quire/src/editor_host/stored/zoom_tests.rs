@@ -147,7 +147,7 @@ fn backspace_does_not_merge_lines_in_a_block_embed(cx: &mut TestAppContext) {
 
 /// Opens `host` in Write at `size` with its one embed of Source's `source` drawn, and puts the
 /// caret in the embed at `caret`. Returns the host's editor and the embed's.
-fn caret_in_embed(
+pub(super) fn caret_in_embed(
     source: &str,
     host: &str,
     caret: usize,
@@ -241,6 +241,49 @@ fn opening_a_line_on_an_embeds_last_line_stays_in_the_embed(cx: &mut TestAppCont
     }
 }
 
+/// The host's first row in sight, whether the caret in its one embed is in sight, and how many rows
+/// are.
+pub(super) fn caret_shown(
+    notebook: &super::tests::Notebook,
+    host: &gpui::Entity<editor::Editor>,
+    embed: &gpui::Entity<editor::Editor>,
+    cx: &mut TestAppContext,
+) -> (f64, bool, f64) {
+    notebook
+        .window
+        .update(cx, |_, window, cx| {
+            let row = embed.update(cx, |embed, cx| {
+                let display = embed.display_snapshot(cx);
+                let head = embed.selections.newest::<text::Point>(&display).head();
+                display
+                    .point_to_display_point(head, text::Bias::Left)
+                    .row()
+                    .0
+            });
+            host.update(cx, |host, cx| {
+                let top = host.scroll_position(cx).y;
+                let visible = host.visible_line_count().unwrap();
+                let snapshot = host.snapshot(window, cx);
+                let block = snapshot
+                    .display_snapshot
+                    .blocks_in_range(
+                        editor::display_map::DisplayRow(0)
+                            ..editor::display_map::DisplayRow(
+                                snapshot.display_snapshot.max_point().row().0 + 1,
+                            ),
+                    )
+                    .find_map(|(row, block)| {
+                        matches!(block, editor::display_map::Block::Custom(_)).then_some(row.0)
+                    })
+                    .unwrap();
+                // The embed's first line sits on its folded reference's line, above its block.
+                let caret = f64::from(block + row - 1);
+                (top, top <= caret && caret < top + visible, visible)
+            })
+        })
+        .unwrap()
+}
+
 /// The host page scrolls to keep the caret in sight while it moves through an embed taller
 /// than the window, since the embed's own editor sizes to its content and never scrolls.
 #[gpui::test]
@@ -255,51 +298,18 @@ fn the_host_scrolls_to_keep_the_caret_in_a_tall_embed_visible(cx: &mut TestAppCo
         true,
         cx,
     );
-    let caret_shown = |cx: &mut TestAppContext| {
-        notebook
-            .window
-            .update(cx, |_, window, cx| {
-                let row = embed.update(cx, |embed, cx| {
-                    let display = embed.display_snapshot(cx);
-                    let head = embed.selections.newest::<text::Point>(&display).head();
-                    display
-                        .point_to_display_point(head, text::Bias::Left)
-                        .row()
-                        .0
-                });
-                host.update(cx, |host, cx| {
-                    let top = host.scroll_position(cx).y;
-                    let visible = host.visible_line_count().unwrap();
-                    let snapshot = host.snapshot(window, cx);
-                    let block = snapshot
-                        .display_snapshot
-                        .blocks_in_range(
-                            editor::display_map::DisplayRow(0)
-                                ..editor::display_map::DisplayRow(u32::MAX),
-                        )
-                        .find_map(|(row, block)| {
-                            matches!(block, editor::display_map::Block::Custom(_)).then_some(row.0)
-                        })
-                        .unwrap();
-                    // The embed's first line sits on its folded reference's line, above its block.
-                    let caret = f64::from(block + row - 1);
-                    (top, top <= caret && caret < top + visible)
-                })
-            })
-            .unwrap()
-    };
-    let (first, shown) = caret_shown(cx);
+    let (first, shown, _) = caret_shown(&notebook, &host, &embed, cx);
     assert!(shown, "the embed's first line starts in sight");
     cx.simulate_keystrokes(notebook.window.into(), "shift-g");
     draw(&notebook, cx);
-    let (top, shown) = caret_shown(cx);
+    let (top, shown, _) = caret_shown(&notebook, &host, &embed, cx);
     assert!(
         top > first + 40. && shown,
         "the host scrolled down to the last child, top {top}"
     );
     cx.simulate_keystrokes(notebook.window.into(), "g g");
     draw(&notebook, cx);
-    let (up, shown) = caret_shown(cx);
+    let (up, shown, _) = caret_shown(&notebook, &host, &embed, cx);
     assert!(
         shown && up < top - 40.,
         "the host scrolled back up, top {up}"

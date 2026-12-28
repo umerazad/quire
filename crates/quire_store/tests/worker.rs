@@ -4,7 +4,9 @@ use quire_store::{
     worker::{QueueError, QueueLimits, StorageWorker},
 };
 use sqlez::connection::Connection;
-use std::time::{Duration, Instant};
+
+#[path = "common/wait.rs"]
+mod wait;
 
 fn edit(page: &str) -> Edit {
     Edit {
@@ -36,14 +38,9 @@ fn bounded_worker_rejects_overflow_without_waiting_for_sqlite_and_drains_on_clos
     let lock = Connection::try_open_file(path.to_str().unwrap()).unwrap();
     lock.exec("BEGIN IMMEDIATE").unwrap()().unwrap();
     let first = worker.client.save(edit("p-one")).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while !worker.client.stats().active {
-        assert!(
-            Instant::now() < deadline,
-            "worker did not start the queued save"
-        );
-        std::thread::yield_now();
-    }
+    wait::until("the worker to start the queued save", || {
+        worker.client.stats().active
+    });
     let second = worker.client.save(edit("p-two")).unwrap();
     assert!(matches!(
         worker.client.save(edit("p-three")),
@@ -103,14 +100,9 @@ fn an_oversized_atomic_save_runs_alone_and_releases_its_byte_budget() {
     let mut large = edit("p-large");
     large.text = "large atomic save".repeat(2048);
     let saved = worker.client.save(large).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while !worker.client.stats().active {
-        assert!(
-            Instant::now() < deadline,
-            "worker did not start the large save"
-        );
-        std::thread::yield_now();
-    }
+    wait::until("the worker to start the large save", || {
+        worker.client.stats().active
+    });
     let stats = worker.client.stats();
     assert!(stats.pending_bytes > 1024);
     assert_eq!(stats.pending_requests, 1);
@@ -122,13 +114,9 @@ fn an_oversized_atomic_save_runs_alone_and_releases_its_byte_budget() {
     lock.exec("ROLLBACK").unwrap()().unwrap();
     block_on(saved).unwrap();
     // Wait for admission accounting as well as the save reply before submitting the next request.
-    while worker.client.stats().pending_requests != 0 {
-        assert!(
-            Instant::now() < deadline,
-            "worker did not release the large save's budget"
-        );
-        std::thread::yield_now();
-    }
+    wait::until("the worker to release the large save's budget", || {
+        worker.client.stats().pending_requests == 0
+    });
     block_on(worker.client.save(edit("p-small")).unwrap()).unwrap();
     worker.client.close().unwrap();
     block_on(worker.stopped).unwrap();

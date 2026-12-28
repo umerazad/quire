@@ -844,7 +844,7 @@ mod tests {
         drop(store);
         let mut session = NotebookSession::open(path.clone(), "nb".into(), "local".into()).unwrap();
         let page = cx.update(|cx| session.open_page("p".into(), cx));
-        let window = cx.add_window(|window, cx| {
+        let window = navigation::tests::show(cx, |window, cx| {
             StoredWindow::new(session, page.clone(), path.clone(), "nb".into(), window, cx)
         });
         crate::notebook_session::tests::wait(&page, cx);
@@ -1318,7 +1318,7 @@ mod tests {
         drop(store);
         let mut session = NotebookSession::open(path.clone(), "nb".into(), "local".into()).unwrap();
         let page = cx.update(|cx| session.open_page("p".into(), cx));
-        let window = cx.add_window(|window, cx| {
+        let window = navigation::tests::show(cx, |window, cx| {
             StoredWindow::new(session, page.clone(), path.clone(), "nb".into(), window, cx)
         });
         crate::notebook_session::tests::wait(&page, cx);

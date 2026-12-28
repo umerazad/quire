@@ -40,6 +40,12 @@ pub struct IndexChanged;
 
 impl gpui::EventEmitter<IndexChanged> for IndexSync {}
 
+/// Saved pages the index has just read, each as its ID and path. Whoever saved them, a list of
+/// pages may now miss one or show its old path.
+pub struct PagesRead(pub Vec<(JsString, JsString)>);
+
+impl gpui::EventEmitter<PagesRead> for IndexSync {}
+
 /// An open page feeding its live analysis to the index.
 struct Tracked {
     page: WeakEntity<OpenPage>,
@@ -115,13 +121,17 @@ impl IndexSync {
                 let mut announced = None;
                 let mut unannounced = false;
                 loop {
-                    let (pause, progress, error) = match Self::step(&client, cx).await {
+                    let mut read = Vec::new();
+                    let (pause, progress, error) = match Self::step(&client, &mut read, cx).await {
                         Ok((0, generation)) => (Some(IDLE), Some((0, generation)), None),
                         Ok(progress) => (None, Some(progress), None),
                         Err(error) => (Some(RETRY), None, Some(error)),
                     };
                     let updated = this.update(cx, |this, cx| {
                         this.set_error(error, cx);
+                        if !read.is_empty() {
+                            cx.emit(PagesRead(read));
+                        }
                         if let Some((remaining, generation)) = progress {
                             if this.remaining != remaining {
                                 this.remaining = remaining;
@@ -171,11 +181,20 @@ impl IndexSync {
         })
     }
 
-    /// Analyzes a few batches and returns how many pages still need analysis, with the index
-    /// generation after them. Each batch is analyzed while the index stores the one before, so
+    /// Analyzes a few batches, adding their pages to `read`, and returns how many pages still need
+    /// analysis, with the index generation after them. Each batch is analyzed while the index stores the one before, so
     /// parsing and writing overlap instead of taking turns.
-    async fn step(client: &IndexClient, cx: &mut gpui::AsyncApp) -> Result<(usize, u64), String> {
+    async fn step(
+        client: &IndexClient,
+        read: &mut Vec<(JsString, JsString)>,
+        cx: &mut gpui::AsyncApp,
+    ) -> Result<(usize, u64), String> {
         let pending = ask(client.pending(BATCH * PIPELINED)).await?;
+        read.extend(
+            pending
+                .iter()
+                .map(|page| (page.page.clone(), page.path.clone())),
+        );
         let mut storing = None;
         for batch in pending.chunks(BATCH) {
             let analyses = batch

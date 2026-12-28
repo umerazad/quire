@@ -11712,6 +11712,7 @@ dependencies = [
  "futures 0.3.34",
  "icu_collator",
  "libc",
+ "libsqlite3-sys",
  "quire_core",
  "regex",
  "ryu-js",

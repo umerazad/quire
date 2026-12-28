@@ -87,7 +87,7 @@ F1 opens Help & shortcuts beside the page (in a window of its own outside a note
 
 Use Rust 1.98.1, Bun, and Node 26 for development. macOS builds require Xcode with the Metal tools. GPUI and its platform/support crates are copied under `vendor/zed`; building does not require either sibling checkout.
 
-`bash tools/gates.sh` runs every merge gate (formatting, both clippy scopes, the full test suite twice, the reference vitest suite, and the vendored Zed check against `../zed` or `$ZED_CHECKOUT`) and exits non-zero on any failure, so `bash tools/gates.sh && git commit` never commits a red tree. The individual commands:
+`bash tools/gates.sh` runs every merge gate (the text rules and regression ledger in `tools/guardrails.ts`, formatting, both clippy scopes, clippy for Windows, the full test suite twice, the storage crash test, 200 random sync schedules, the reference vitest suite, and the vendored Zed check against `../zed` or `$ZED_CHECKOUT`) and exits non-zero on any failure, so `bash tools/gates.sh && git commit` never commits a red tree. The second test run answers storage and index requests late and starts the random tests from a new seed; a failure prints the `SEED` and `QUIRE_REPLY_DELAY_MS` that repeat it. The Windows check needs `cargo-xwin`, which `nix develop` provides, and downloads Microsoft's headers and libraries (about 1.4 GB) to `~/.cache/cargo-xwin` the first time. `plans/regression-guardrails.md` explains which past breakages each check stops. The individual commands:
 
 ```sh
 bun install --frozen-lockfile

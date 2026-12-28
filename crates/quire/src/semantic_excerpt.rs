@@ -201,6 +201,23 @@ fn synchronize(
             });
         }
     }
+    // The block can end above the caret, as when a top-level item is pasted under its first line.
+    let view = editor.buffer().read(cx).snapshot(cx);
+    let outside = |selection: &language::Selection<multi_buffer::Anchor>| {
+        !view.can_resolve(&selection.start) || !view.can_resolve(&selection.end)
+    };
+    if editor.selections.disjoint_anchors_arc().iter().any(outside) {
+        let display = editor.display_snapshot(cx);
+        let inside: Vec<_> = editor
+            .selections
+            .all::<multi_buffer::MultiBufferOffset>(&display)
+            .iter()
+            .map(|selection| selection.range())
+            .collect();
+        editor.change_selections(editor::SelectionEffects::no_scroll(), window, cx, |s| {
+            s.select_ranges(inside)
+        });
+    }
     crate::editor_projection::view_range_changed(editor, &source, blocks.as_deref(), window, cx);
     cx.notify();
 }

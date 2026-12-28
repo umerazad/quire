@@ -416,6 +416,11 @@ impl NotebookWindow {
             .map_or_else(|| self.pane(pane).clone(), |zoom| zoom.editor.clone())
     }
 
+    /// The focus of what the first pane shows. The page's own editor is off screen under a zoom.
+    pub(crate) fn shown_focus(&self, cx: &App) -> gpui::FocusHandle {
+        self.shown(0).focus_handle(cx)
+    }
+
     fn zoom_in(
         &mut self,
         _: &crate::outline::ZoomIn,

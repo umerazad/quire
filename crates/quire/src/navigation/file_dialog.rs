@@ -106,6 +106,12 @@ enum Mode {
     },
 }
 
+/// What a dialog waits for. Planning only reads, so the dialog can close meanwhile.
+enum Work {
+    Planning { _task: Task<()> },
+    Changing { _task: Task<()> },
+}
+
 pub struct FileDialog {
     focus: FocusHandle,
     writers: Writers,
@@ -113,7 +119,7 @@ pub struct FileDialog {
     path: SharedString,
     pub(crate) summary: Option<Summary>,
     pub(crate) error: Option<SharedString>,
-    work: Option<Task<()>>,
+    work: Option<Work>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -196,7 +202,7 @@ impl FileDialog {
             path: path.into(),
             summary: None,
             error: None,
-            work: Some(work),
+            work: Some(Work::Planning { _task: work }),
             _subscriptions: Vec::new(),
         }
     }
@@ -349,8 +355,18 @@ impl FileDialog {
         }
     }
 
+    /// Holds focus while anything in the dialog has it.
+    pub fn frame(&self) -> &FocusHandle {
+        &self.focus
+    }
+
     pub fn is_busy(&self) -> bool {
         self.work.is_some()
+    }
+
+    /// Whether it is writing, which closing it would not stop.
+    pub fn is_changing(&self) -> bool {
+        matches!(self.work, Some(Work::Changing { .. }))
     }
 
     pub fn can_confirm(&self) -> bool {
@@ -426,10 +442,13 @@ impl FileDialog {
                     },
                 };
                 let index = index.clone();
-                self.preview_now(request, index, cx)
+                let task = self.preview_now(request, index, cx);
+                self.work = Some(Work::Planning { _task: task });
+                cx.notify();
+                return;
             }
         };
-        self.work = Some(work);
+        self.work = Some(Work::Changing { _task: work });
         cx.notify();
     }
 
@@ -516,7 +535,9 @@ impl FileDialog {
                 match plan {
                     Err(error) if error == quire_core::relocate::FOLDER_EMPTY => {
                         if let Some((from, to)) = noteless {
-                            this.work = this.move_noteless(from, to, cx);
+                            this.work = this
+                                .move_noteless(from, to, cx)
+                                .map(|task| Work::Changing { _task: task });
                         }
                     }
                     Ok(Some(plan)) => {
@@ -648,7 +669,7 @@ impl FileDialog {
     }
 
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
-        if !self.is_busy() {
+        if !self.is_changing() {
             cx.emit(DismissEvent);
         }
     }
@@ -755,7 +776,7 @@ impl Render for FileDialog {
                         .gap_1()
                         .child(
                             Button::new("file-dialog-cancel", "Cancel")
-                                .disabled(busy)
+                                .disabled(self.is_changing())
                                 .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
                         )
                         .child(

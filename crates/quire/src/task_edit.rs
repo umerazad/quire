@@ -50,6 +50,31 @@ impl From<&TaskItem> for TaskRef {
     }
 }
 
+/// Which of `rows` is `task` now, in a list read again since. The key of a task without a block ID
+/// is its offset, which names another task once the text above changes, so its words must match too.
+/// None when the task is gone, or when several have its words and none its place.
+pub fn position_now<'a>(
+    task: &TaskItem,
+    rows: impl IntoIterator<Item = &'a TaskItem>,
+) -> Option<usize> {
+    let mut moved = Vec::new();
+    for (index, row) in rows.into_iter().enumerate() {
+        let same = row.source.page == task.source.page
+            && match &task.id {
+                Some(id) => row.id.as_ref() == Some(id),
+                None => row.text == task.text,
+            };
+        if same && row.key == task.key {
+            return Some(index);
+        }
+        moved.extend(same.then_some(index));
+    }
+    match moved[..] {
+        [index] => Some(index),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TaskChange {
     State(Action),

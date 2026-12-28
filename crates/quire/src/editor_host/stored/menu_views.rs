@@ -27,6 +27,8 @@ pub(in crate::editor_host::stored) struct DeployedMenu {
     #[cfg(test)]
     pub(in crate::editor_host::stored) summary: Vec<String>,
     position: Point<Pixels>,
+    /// What had focus before the menu, which gets it back.
+    opener: Option<gpui::FocusHandle>,
     _dismissed: Subscription,
 }
 
@@ -102,8 +104,13 @@ impl StoredWindow {
         #[cfg(test)]
         let summary = pointer_menu::summary(&entries);
         let menu = pointer_menu::build(entries, context, window, cx);
-        let opener = window.focused(cx);
+        // A menu opened from another replaces it, so focus goes back to what opened the first.
+        let opener = match self.nav.menu.take() {
+            Some(open) if open.menu.focus_handle(cx).contains_focused(window, cx) => open.opener,
+            _ => window.focused(cx),
+        };
         window.focus(&menu.focus_handle(cx), cx);
+        let back = opener.clone();
         let dismissed = cx.subscribe_in(
             &menu,
             window,
@@ -118,8 +125,8 @@ impl StoredWindow {
                 {
                     this.nav.menu = None;
                 }
-                if stranded && let Some(opener) = &opener {
-                    window.focus(opener, cx);
+                if stranded {
+                    this.give_back(back.as_ref(), window, cx);
                 }
                 cx.notify();
             },
@@ -130,6 +137,7 @@ impl StoredWindow {
             #[cfg(test)]
             summary,
             position,
+            opener,
             _dismissed: dismissed,
         });
         cx.notify();

@@ -548,3 +548,45 @@ fn task_commands_act_at_every_caret_in_one_undo_step(cx: &mut TestAppContext) {
     undo(window, false, cx);
     assert_eq!(text(window, cx), page);
 }
+
+/// A task command never costs a block its ID. The stamp of a task made from an item that is only
+/// an ID went right up against it, so links to the block and embeds of it broke.
+#[gpui::test]
+fn task_commands_keep_every_block_id(cx: &mut TestAppContext) {
+    install(cx, None);
+    for item in [
+        "^r",
+        "words ^r",
+        "[ ] ^r",
+        "[x] ^r",
+        "[ ] words ^r",
+        "#next ^r",
+        "[ ] #next ^r",
+    ] {
+        for keys_pressed in [
+            vec![toggle()],
+            vec![cycle()],
+            vec![toggle(), toggle()],
+            vec![cycle(), cycle(), toggle()],
+        ] {
+            for lines in [false, true] {
+                let source = format!("- |{item}\n- other\n");
+                let window = view(&source, true, false, cx);
+                if lines {
+                    select(window, 0..source.find('\n').unwrap() - 1, cx);
+                }
+                for key in &keys_pressed {
+                    keys(window, key, cx);
+                }
+                cx.dispatch_action(window.into(), DueTomorrow);
+                cx.dispatch_action(window.into(), ClearDueDate);
+                let text = text(window, cx);
+                let first = text.lines().next().unwrap();
+                assert!(
+                    first.ends_with(" ^r"),
+                    "{keys_pressed:?} on {item:?}, lines {lines}: {first:?}"
+                );
+            }
+        }
+    }
+}

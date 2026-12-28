@@ -122,19 +122,13 @@ impl StoredWindow {
         cx: &mut gpui::Context<Self>,
     ) {
         let previous = window.focused(cx);
-        cx.subscribe_in(
+        self.on_closed(
             &picker,
+            previous,
+            |nav| nav.template_prompt = None,
             window,
-            move |this, _, _: &DismissEvent, window, cx| {
-                this.nav.template_prompt = None;
-                match &previous {
-                    Some(previous) => window.focus(previous, cx),
-                    None => this.focus_active(window, cx),
-                }
-                cx.notify();
-            },
-        )
-        .detach();
+            cx,
+        );
         picker.update(cx, |picker, cx| picker.focus(window, cx));
         self.nav.template_prompt = Some(picker);
         cx.notify();

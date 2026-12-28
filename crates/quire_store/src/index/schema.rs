@@ -4,9 +4,9 @@ use sqlez::connection::Connection;
 use std::path::{Path, PathBuf};
 
 /// Bump when the index tables change; a mismatch rebuilds the index.
-const FORMAT: i32 = 5;
+pub(super) const FORMAT: i32 = 5;
 
-const TABLES: &[&str] = &[
+pub(super) const TABLES: &[&str] = &[
     "CREATE TABLE meta (singleton INTEGER PRIMARY KEY CHECK(singleton=1), notebook TEXT NOT NULL, analyzer INTEGER NOT NULL, layout TEXT NOT NULL)",
     "CREATE TABLE pages (revision TEXT PRIMARY KEY, page TEXT NOT NULL, path TEXT NOT NULL, name_key TEXT NOT NULL, title TEXT NOT NULL, title_key TEXT NOT NULL, date TEXT, deleted INTEGER NOT NULL, analyzed INTEGER NOT NULL)",
     "CREATE INDEX pages_by_name ON pages(name_key)",

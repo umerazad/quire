@@ -23,6 +23,7 @@ fn initial(text: &str) -> Edit {
 pub(crate) fn wait(model: &Entity<PagePersistence>, cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let mut first = true;
+    let mut tick = crate::test_wait::paced(Duration::from_millis(100));
     crate::test_wait::until(
         cx,
         Duration::ZERO,
@@ -30,7 +31,7 @@ pub(crate) fn wait(model: &Entity<PagePersistence>, cx: &mut TestAppContext) {
             if !std::mem::take(&mut first)
                 && model.read_with(cx, |model, _| model.debounce.is_some())
             {
-                cx.executor().advance_clock(Duration::from_millis(100));
+                tick(cx);
             }
             while cx.executor().tick() {}
         },

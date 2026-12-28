@@ -315,21 +315,25 @@ impl QueryIndex {
     }
 
     /// Project pages, ordered by title, and for each task the projects it belongs to.
+    /// Each page's identity with its front matter tags, from one prepared statement: preparing it
+    /// takes SQLite longer than a page's few rows.
+    fn with_front_tags(&self, pages: &[PageRef]) -> Result<Vec<(String, Vec<String>)>> {
+        let mut tags = self.connection.select_bound::<&str, String>(
+            "SELECT tag FROM live_front_tags WHERE revision=? ORDER BY ordinal",
+        )?;
+        pages
+            .iter()
+            .map(|page| Ok((page.page.to_lossy_string(), tags(page.revision.as_str())?)))
+            .collect()
+    }
+
     fn project_members(
         &self,
         tasks: &[TaskItem],
         find: &dyn Fn(&str) -> Option<String>,
     ) -> Result<(Vec<PageRef>, Vec<Vec<usize>>)> {
         let pages = self.project_pages()?;
-        let projects: Vec<(String, Vec<String>)> = pages
-            .iter()
-            .map(|page| {
-                let tags: Vec<String> = self.connection.select_bound(
-                    "SELECT tag FROM live_front_tags WHERE revision=? ORDER BY ordinal",
-                )?(page.revision.as_str())?;
-                Ok((page.page.to_lossy_string(), tags))
-            })
-            .collect::<Result<_>>()?;
+        let projects = self.with_front_tags(&pages)?;
         let members = tasks
             .iter()
             .map(|task| {
@@ -569,15 +573,7 @@ impl QueryIndex {
         if pages.is_empty() {
             return Ok((pages, Vec::new()));
         }
-        let projects: Vec<(String, Vec<String>)> = pages
-            .iter()
-            .map(|page| {
-                let tags: Vec<String> = self.connection.select_bound(
-                    "SELECT tag FROM live_front_tags WHERE revision=? ORDER BY ordinal",
-                )?(page.revision.as_str())?;
-                Ok((page.page.to_lossy_string(), tags))
-            })
-            .collect::<Result<_>>()?;
+        let projects = self.with_front_tags(&pages)?;
         let names = serde_json::to_string(
             &pages
                 .iter()
@@ -610,13 +606,14 @@ impl QueryIndex {
             }
         }
         self.sort_tasks(&mut tasks);
+        let resolve = self.name_resolver()?;
         let found: RefCell<HashMap<String, Option<String>>> = RefCell::default();
         let find = |name: &str| {
             found
                 .borrow_mut()
                 .entry(name.to_owned())
                 .or_insert_with(|| {
-                    self.resolve_page(name)
+                    resolve(name)
                         .ok()
                         .flatten()
                         .map(|page| page.page.to_lossy_string())

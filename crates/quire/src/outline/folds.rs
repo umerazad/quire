@@ -27,6 +27,8 @@ struct Folds {
     creases: Vec<CreaseId>,
     /// The collapsed children last seen, to notice when folds change.
     seen: Vec<Range<MultiBufferOffset>>,
+    /// The collapsed children last saved. A view that opens with folds has not seen them change.
+    remembered: Vec<Range<MultiBufferOffset>>,
     /// Whether the page's saved folds were applied to this editor.
     restored: bool,
     /// The folds this view had when it last saved, to save only what it changed since.
@@ -50,11 +52,10 @@ fn state(editor: &mut Editor) -> &mut Folds {
 }
 
 fn placeholder(editor: &Editor, cx: &App) -> FoldPlaceholder {
-    FoldPlaceholder {
-        type_tag: Some(TypeId::of::<OutlineFold>()),
-        merge_adjacent: false,
-        ..editor.default_fold_placeholder(cx)
-    }
+    let mut placeholder = editor.default_fold_placeholder(cx);
+    placeholder.type_tag = Some(TypeId::of::<OutlineFold>());
+    placeholder.merge_adjacent = false;
+    placeholder
 }
 
 /// The collapsed block children in the view.
@@ -86,7 +87,7 @@ pub(crate) fn collapsed_in(
 }
 
 /// The collapsed block children in the view, as source ranges.
-pub(super) fn collapsed_source(editor: &Editor, cx: &mut App) -> Vec<Range<usize>> {
+pub(crate) fn collapsed_source(editor: &Editor, cx: &mut App) -> Vec<Range<usize>> {
     collapsed(editor, cx)
         .into_iter()
         .filter_map(|range| {
@@ -208,16 +209,19 @@ pub(crate) fn blocks_changed(
     let view = editor.buffer().read(cx).snapshot(cx);
     let anchor = |byte: usize| view.anchor_in_buffer(snapshot.anchor_before(byte));
     let placeholder = placeholder(editor, cx);
-    let creases: Vec<Crease<Anchor>> = blocks
+    let ranges: Vec<Range<Anchor>> = blocks
         .iter()
         .filter_map(children)
-        .filter_map(|range| {
-            Some(Crease::simple(
-                anchor(range.start)?..anchor(range.end)?,
-                placeholder.clone(),
-            ))
-        })
+        .filter_map(|range| Some(anchor(range.start)?..anchor(range.end)?))
         .collect();
+    let shown: Vec<_> = ranges
+        .iter()
+        .map(|range| range.start.to_offset(&view)..range.end.to_offset(&view))
+        .collect();
+    let creases = ranges
+        .into_iter()
+        .map(|range| Crease::simple(range, placeholder.clone()))
+        .collect::<Vec<_>>();
     let old = std::mem::take(&mut state(editor).creases);
     editor.remove_creases(old, cx);
     state(editor).creases = editor.insert_creases(creases, cx);
@@ -239,6 +243,8 @@ pub(crate) fn blocks_changed(
             })
             .collect();
         refold(editor, ranges, window, cx);
+    } else {
+        refit(editor, &shown, window, cx);
     }
     remember(editor, &text, blocks, cx);
 }
@@ -284,6 +290,7 @@ fn remember(editor: &mut Editor, text: &str, blocks: &[Block], cx: &mut Context<
             .map(|range| range.start)
             .collect()
     };
+    state(editor).remembered = collapsed(editor, cx);
     let current: Vec<usize> = collapsed_source(editor, cx)
         .into_iter()
         .map(|range| range.start)
@@ -327,6 +334,21 @@ pub(super) fn sync(editor: &mut Editor, window: &mut Window, cx: &mut Context<Ed
         .filter_map(children)
         .filter_map(|range| view_range(editor, &buffer, range, cx))
         .collect();
+    replace(editor, wanted, window, cx);
+    let folded: Vec<usize> = collapsed_source(editor, cx)
+        .into_iter()
+        .map(|range| range.start)
+        .collect();
+    state(editor).saved = super::fold_store::marks(&text, &blocks, &folded);
+}
+
+/// Makes the view's collapsed children exactly `wanted`, touching only the folds that differ.
+fn replace(
+    editor: &mut Editor,
+    wanted: Vec<Range<MultiBufferOffset>>,
+    window: &mut Window,
+    cx: &mut Context<Editor>,
+) {
     let extra: Vec<_> = collapsed(editor, cx)
         .into_iter()
         .filter(|range| !wanted.contains(range))
@@ -338,11 +360,41 @@ pub(super) fn sync(editor: &mut Editor, window: &mut Window, cx: &mut Context<Ed
         .filter(|range| !current.contains(range))
         .collect();
     refold(editor, missing, window, cx);
-    let folded: Vec<usize> = collapsed_source(editor, cx)
-        .into_iter()
-        .map(|range| range.start)
+}
+
+/// Stretches each fold over what another view, such as a zoom, added to the end of its block's
+/// children: a fold's own end stays before text put there. What is typed in this view stays in
+/// sight.
+fn refit(
+    editor: &mut Editor,
+    children: &[Range<MultiBufferOffset>],
+    window: &mut Window,
+    cx: &mut Context<Editor>,
+) {
+    let folds = collapsed(editor, cx);
+    let snapshot = editor.buffer().read(cx).snapshot(cx);
+    let caret = gpui::Focusable::focus_handle(editor, cx)
+        .is_focused(window)
+        .then(|| {
+            editor
+                .selections
+                .newest_anchor()
+                .head()
+                .to_offset(&snapshot)
+        });
+    let wanted: Vec<_> = folds
+        .iter()
+        .map(|fold| {
+            let grown = children
+                .iter()
+                .find(|range| range.start == fold.start && range.end > fold.end)
+                .filter(|range| caret.is_none_or(|at| at <= fold.end || range.end < at));
+            grown.unwrap_or(fold).clone()
+        })
         .collect();
-    state(editor).saved = super::fold_store::marks(&text, &blocks, &folded);
+    if wanted != folds {
+        replace(editor, wanted, window, cx);
+    }
 }
 
 /// Follows fold changes from any source, Zed's gutter and fold actions included: Write shows the
@@ -360,12 +412,14 @@ pub(super) fn follow(window: &mut Window, cx: &mut Context<Editor>) {
             let now = collapsed(editor, cx);
             let changed = state(editor).seen != now;
             if changed {
-                state(editor).seen = now;
+                state(editor).seen = now.clone();
             }
             if changed || crate::editor_projection::syntax_unfolded(editor, cx) {
                 crate::editor_projection::refold(editor, window, cx);
             }
-            if changed && let Some(buffer) = source_buffer(editor, cx) {
+            if (changed || state(editor).remembered != now)
+                && let Some(buffer) = source_buffer(editor, cx)
+            {
                 let snapshot = buffer.read(cx).snapshot();
                 if let Some(blocks) = crate::markdown_blocks::current_blocks(&snapshot) {
                     remember(editor, &snapshot.text(), &blocks, cx);

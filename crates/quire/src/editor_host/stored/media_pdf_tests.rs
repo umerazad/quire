@@ -225,14 +225,20 @@ fn a_mouse_drag_selects_across_pdf_pages_and_copies_with_a_break_between_them(
         })
     });
     let mut visual = VisualTestContext::from_window(notebook.window.into(), cx);
-    let drag = |from: (usize, usize), to: (usize, usize), visual: &mut VisualTestContext| {
+    let drag = |anchor: (usize, usize), to: (usize, usize), visual: &mut VisualTestContext| {
         let (from, to) = view.read_with(visual, |view, _| {
             (
-                view.char_center(from.0, from.1).unwrap(),
+                view.char_center(anchor.0, anchor.1).unwrap(),
                 view.char_center(to.0, to.1).unwrap(),
             )
         });
         visual.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+        let pressed = view.read_with(visual, |view, _| view.char_center(anchor.0, anchor.1));
+        assert_eq!(
+            pressed,
+            Some(from),
+            "the press moved the page under the pointer"
+        );
         visual.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
         visual.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
         view.read_with(visual, |view, _| view.selected_text())

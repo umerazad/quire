@@ -288,7 +288,7 @@ impl StoredWindow {
             }
             (Ok(None), Target::Page(name)) if !follow.backlinks => {
                 let title = name.split('#').next().unwrap_or_default().to_owned();
-                self.create(title, String::new(), follow.beside, window, cx);
+                self.create_linked(title, follow.beside, window, cx);
             }
             (Ok(None), Target::Page(name)) => {
                 self.nav.error = Some(

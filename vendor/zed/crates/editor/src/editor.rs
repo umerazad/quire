@@ -1121,6 +1121,7 @@ pub struct Editor {
     expects_character_input: bool,
     use_modal_editing: bool,
     read_only: bool,
+    keeps_edit_keys: bool,
     leader_id: Option<CollaboratorId>,
     remote_id: Option<ViewId>,
     pub hover_state: HoverState,
@@ -2541,6 +2542,7 @@ impl Editor {
             expects_character_input: !is_minimap,
             use_modal_editing: full_mode,
             read_only: is_minimap,
+            keeps_edit_keys: false,
             use_autoclose: true,
             use_auto_surround: true,
             use_selection_highlight: true,
@@ -3507,6 +3509,12 @@ impl Editor {
 
     pub fn set_read_only(&mut self, read_only: bool) {
         self.read_only = read_only;
+    }
+
+    /// Whether edit keys stop here, doing nothing, while the editor is read-only. An editor nested in
+    /// another would otherwise pass them on, and the one around it would edit itself.
+    pub fn set_keeps_edit_keys(&mut self, keeps: bool) {
+        self.keeps_edit_keys = keeps;
     }
 
     pub fn set_use_selection_highlight(&mut self, highlight: bool) {

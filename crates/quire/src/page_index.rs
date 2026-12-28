@@ -171,6 +171,32 @@ mod tests {
         );
     }
 
+    /// Saved indexes keep rows an older analyzer made until the version changes, so output that
+    /// changes needs a new version.
+    #[gpui::test]
+    async fn changed_analysis_has_a_new_version(cx: &mut TestAppContext) {
+        use sha2::{Digest as _, Sha256};
+        cx.update(|cx| crate::editor_host::init(cx).unwrap());
+        let vectors: Vec<Value> = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/markdown/page-index-vectors.json"
+        ))
+        .unwrap();
+        let mut digest = Sha256::new();
+        for vector in &vectors {
+            let source = JsString::from(vector["source"].as_str().unwrap());
+            let work = cx.update(|cx| analyze(editor_text(&source), cx));
+            let index = cx.background_executor.spawn(work).await.unwrap();
+            digest.update(format!("{index:?}"));
+        }
+        let digest = format!("{:x}", digest.finalize())[..16].to_owned();
+        assert_eq!(
+            (ANALYZER_VERSION, vectors.len(), digest.as_str()),
+            (7, 1280, "84802299252194ba"),
+            "the analyzer answers differently: raise ANALYZER_VERSION, then record the new values \
+             here. If only vectors were added, record them and keep the version"
+        );
+    }
+
     #[gpui::test]
     fn incrementally_edited_blocks_match_the_frozen_page_index_vectors(cx: &mut TestAppContext) {
         cx.update(|cx| crate::editor_host::init(cx).unwrap());

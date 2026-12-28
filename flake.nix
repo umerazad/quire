@@ -40,7 +40,10 @@
           lib = pkgs.lib;
 
           rust = (pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml).override {
+            # Named here so the gates never lint with another Rust's clippy from PATH.
             extensions = [
+              "clippy"
+              "rustfmt"
               "rust-src"
               "rust-analyzer"
             ];
@@ -113,7 +116,13 @@
           wrapper =
             name:
             pkgs.writeShellScript name (
-              lib.replaceStrings [ "@llvm@" ] [ "${llvm.clang-unwrapped}" ] (builtins.readFile ./nix/${name}.sh)
+              lib.replaceStrings
+                [ "@llvm@" "@host@" ]
+                [
+                  "${llvm.clang-unwrapped}"
+                  (if pkgs.stdenv.hostPlatform.isDarwin then "/usr" else "${pkgs.clang}")
+                ]
+                (builtins.readFile ./nix/${name}.sh)
             );
           windowsTools = pkgs.runCommand "quire-windows-cross-tools" { } ''
             mkdir -p $out/bin
@@ -163,12 +172,16 @@
           darwinShell
         else
         pkgs.mkShell {
+          # The gates lint the Windows build too, so its tools come along. windowsTools precedes
+          # clang because its wrapper passes every other target on to that one.
           packages = with pkgs; [
-            rust
+            (rust.override { targets = [ "x86_64-pc-windows-msvc" ]; })
             bun
             nodejs_26
             pkg-config
             cmake
+            cargo-xwin
+            windowsTools
             clang
             mold
           ];

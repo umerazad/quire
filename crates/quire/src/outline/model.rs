@@ -124,19 +124,28 @@ pub fn apply_edits(text: &str, edits: &[Edit]) -> String {
     result
 }
 
+// These look for line breaks in bytes, so a position inside a character, such as one byte before a
+// block's end, still has a line.
 pub fn line_start(text: &str, position: usize) -> usize {
-    text[..position].rfind('\n').map_or(0, |index| index + 1)
+    text.as_bytes()[..position]
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |index| index + 1)
 }
 
 pub fn line_end(text: &str, position: usize) -> usize {
-    text[position..]
-        .find('\n')
+    text.as_bytes()[position..]
+        .iter()
+        .position(|byte| *byte == b'\n')
         .map_or(text.len(), |index| position + index)
 }
 
 /// The zero-based line holding `position`.
 pub fn row_of(text: &str, position: usize) -> usize {
-    text[..position].matches('\n').count()
+    text.as_bytes()[..position]
+        .iter()
+        .filter(|byte| **byte == b'\n')
+        .count()
 }
 
 /// Where line `row` starts, or the text's end past its last line.
@@ -226,6 +235,12 @@ pub fn list_mark(text: &str) -> Option<&str> {
     }
 }
 
+/// The block's list marker. Its range can start with blanks, when it is indented further than it
+/// needs to be.
+pub fn block_mark<'a>(text: &'a str, block: &Block) -> Option<&'a str> {
+    list_mark(text[block.from..block.content_from].trim_start_matches([' ', '\t']))
+}
+
 fn numbered(mark: &str) -> bool {
     mark.starts_with(|c: char| c.is_ascii_digit())
 }
@@ -240,6 +255,14 @@ fn mark_suffix(mark: &str) -> &str {
 
 fn list_at<'a>(blocks: &'a [Block], key: &str) -> Option<&'a Block> {
     blocks.iter().find(|block| block.key == key)
+}
+
+/// Whether `position` is at or before the end of the block's own text, or in the blanks after it,
+/// where the caret of an empty task stands.
+fn within_text(text: &str, block: &Block, position: usize) -> bool {
+    position <= block.content_to
+        || (position <= line_end(text, block.content_to)
+            && blank(&text[block.content_to..position]))
 }
 
 fn contains_list(block: &Block, position: usize) -> bool {
@@ -310,7 +333,7 @@ pub fn split(
         .id
         .as_ref()
         .map_or_else(String::new, |id| format!(" ^{id}"));
-    let mark = list_mark(&text[block.from..]).unwrap_or("-");
+    let mark = block_mark(text, block).unwrap_or("-");
     let next_mark = if numbered(mark) {
         format!(
             "{}{}",
@@ -339,7 +362,7 @@ pub fn split(
             |child| text[line_start(text, child.from)..child.from].to_owned(),
         );
         let child_mark = child
-            .and_then(|child| list_mark(&text[child.from..]))
+            .and_then(|child| block_mark(text, child))
             .unwrap_or(if numbered(mark) { mark } else { "-" });
         let first_mark = if numbered(child_mark) {
             format!("1{}", mark_suffix(child_mark))
@@ -428,7 +451,7 @@ pub fn indent(
 ) -> Option<Outcome> {
     let block = blocks
         .iter()
-        .find(|item| item.kind == "list" && item.from <= head && head <= item.content_to)?;
+        .rfind(|item| item.kind == "list" && item.from <= head && within_text(text, item, head))?;
     indent_group(text, blocks, &[block], head, outdent, zoom)
 }
 
@@ -557,10 +580,27 @@ fn subtree_lines(text: &str, block: &Block) -> Range<usize> {
     from..end
 }
 
+/// The edits that give two numbered items each other's number, split at `boundary`, where the
+/// second one's lines start.
+fn trade_numbers(
+    text: &str,
+    first: &Block,
+    second: &Block,
+    boundary: usize,
+) -> (Vec<Edit>, Vec<Edit>) {
+    let mark = |block: &Block| block_mark(text, block).filter(|mark| numbered(mark));
+    let (Some(a), Some(b)) = (mark(first), mark(second)) else {
+        return Default::default();
+    };
+    super::lists::marker_changes(text, &[(first, format!("{b} ")), (second, format!("{a} "))])
+        .into_iter()
+        .partition(|(range, _)| range.start < boundary)
+}
+
 /// Swaps a list item, with its children, and its neighbouring sibling.
 pub fn move_block(text: &str, blocks: &[Block], head: usize, up: bool) -> Option<Outcome> {
     let block = blocks.iter().rfind(|item| {
-        item.kind == "list" && line_start(text, item.from) <= head && head <= item.content_to
+        item.kind == "list" && line_start(text, item.from) <= head && within_text(text, item, head)
     })?;
     let siblings: Vec<_> = blocks
         .iter()
@@ -581,14 +621,27 @@ pub fn move_block(text: &str, blocks: &[Block], head: usize, up: bool) -> Option
     if a.end != b.start {
         return apply(Plan::stay(head));
     }
-    let mut upper = text[a.clone()].to_owned();
-    let mut lower = text[b.clone()].to_owned();
+    // Numbered neighbours trade numbers, so the run counts on from where it did. One left starting
+    // above 1 under a bullet would be text of that bullet.
+    let (upper_edits, lower_edits) = trade_numbers(text, first, second, b.start);
+    let local = |edits: Vec<Edit>, start: usize| -> Vec<Edit> {
+        edits
+            .into_iter()
+            .map(|(range, new)| (range.start - start..range.end - start, new))
+            .collect()
+    };
+    let (upper_edits, lower_edits) = (local(upper_edits, a.start), local(lower_edits, b.start));
+    let mut upper = apply_edits(&text[a.clone()], &upper_edits);
+    let mut lower = apply_edits(&text[b.clone()], &lower_edits);
     if !lower.ends_with('\n') {
         lower.push('\n');
         upper.pop();
     }
-    let moved = if up { &b } else { &a };
-    let offset = head - moved.start;
+    let offset = if up {
+        map_position(&lower_edits, head - b.start, true)
+    } else {
+        map_position(&upper_edits, head - a.start, true)
+    };
     let cursor = if up {
         a.start + offset
     } else {
@@ -839,9 +892,71 @@ pub fn open_line(
     }
 }
 
+/// One pasted line.
+struct Item<'a> {
+    indent: usize,
+    marker: Option<&'a str>,
+    body: &'a str,
+    id: Option<&'a str>,
+}
+
+impl Item<'_> {
+    /// The line without its ID, nested below the items in `levels`: the indent each was pasted with
+    /// and the column its children start at.
+    fn line(&self, levels: &mut Vec<(usize, usize)>, line_indent: &str, own_mark: &str) -> String {
+        while levels
+            .last()
+            .is_some_and(|(indent, _)| *indent >= self.indent)
+        {
+            levels.pop();
+        }
+        let parent = levels.last().copied();
+        let indent =
+            parent.map_or_else(|| line_indent.to_owned(), |(_, column)| " ".repeat(column));
+        let marker = self
+            .marker
+            .unwrap_or(if parent.is_some() { "-" } else { own_mark });
+        levels.push((self.indent, indent.len() + marker.len() + 1));
+        format!("{indent}{marker} {}", self.body)
+    }
+}
+
+fn suffix(id: Option<&str>) -> String {
+    id.map_or_else(String::new, |id| format!(" ^{id}"))
+}
+
+/// Pasted items above the text they were pasted at the start of. The last one joins that text.
+fn paste_above(
+    text: &str,
+    block: &Block,
+    bounds: &Bounds,
+    items: &[Item],
+    line_indent: &str,
+    own_mark: &str,
+) -> Plan {
+    let mut levels = vec![(items[0].indent, content_column(text, block))];
+    let mut pasted = format!("{}{}\n", items[0].body, suffix(items[0].id));
+    let last = items.len() - 1;
+    for item in &items[1..last] {
+        pasted.push_str(&item.line(&mut levels, line_indent, own_mark));
+        pasted.push_str(&suffix(item.id));
+        pasted.push('\n');
+    }
+    pasted.push_str(&format!("{line_indent}{own_mark} {}", items[last].body));
+    let at = bounds.text_start;
+    let cursor = at + pasted.len();
+    let mut edits = vec![(at..at, pasted)];
+    if block.id.is_none() && items[last].id.is_some() {
+        edits.push((bounds.text_end..bounds.text_end, suffix(items[last].id)));
+    }
+    Plan::new(edits, cursor)
+}
+
 /// Pasting several lines into a list block makes each line a block: the first joins the caret's
 /// block, the rest follow with their relative nesting, and the text after the caret ends the
-/// last one. IDs stay at the ends of their blocks; fenced code pastes as it is.
+/// last one. IDs stay at the ends of their blocks; fenced code pastes as it is. At the start of the
+/// block's text the pasted blocks go above it instead, so its ID and children stay with its text
+/// (rt gives them to the first pasted line, and every reference to the block then names that).
 pub fn paste(text: &str, blocks: &[Block], head: usize, pasted: &str) -> Option<Plan> {
     let normalized = pasted.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = normalized.trim_end_matches('\n').split('\n').collect();
@@ -856,12 +971,6 @@ pub fn paste(text: &str, blocks: &[Block], head: usize, pasted: &str) -> Option<
     let (block, bounds) = list_line(text, blocks, head)?;
     if head < bounds.text_start || head > bounds.text_end {
         return None;
-    }
-    struct Item<'a> {
-        indent: usize,
-        marker: Option<&'a str>,
-        body: &'a str,
-        id: Option<&'a str>,
     }
     let items: Vec<Item> = lines
         .iter()
@@ -893,10 +1002,19 @@ pub fn paste(text: &str, blocks: &[Block], head: usize, pasted: &str) -> Option<
         return None;
     }
     let line_indent = &text[bounds.line_from..block.from];
-    let own_mark = list_mark(&text[block.from..]).unwrap_or("-");
+    let own_mark = block_mark(text, block).unwrap_or("-");
     let tail = &text[head..bounds.text_end];
-    let suffix = |id: Option<&str>| id.map_or_else(String::new, |id| format!(" ^{id}"));
     let first = &items[0];
+    if head == bounds.text_start && !blank(tail) {
+        return Some(paste_above(
+            text,
+            block,
+            &bounds,
+            &items,
+            line_indent,
+            own_mark,
+        ));
+    }
     let current = format!(
         "{}{}",
         before_id(text, bounds.text_end, first.body),
@@ -912,20 +1030,7 @@ pub fn paste(text: &str, blocks: &[Block], head: usize, pasted: &str) -> Option<
         .iter()
         .enumerate()
         .map(|(index, item)| {
-            while levels
-                .last()
-                .is_some_and(|(indent, _)| *indent >= item.indent)
-            {
-                levels.pop();
-            }
-            let parent = levels.last().copied();
-            let indent =
-                parent.map_or_else(|| line_indent.to_owned(), |(_, column)| " ".repeat(column));
-            let marker = item
-                .marker
-                .unwrap_or(if parent.is_some() { "-" } else { own_mark });
-            let line = format!("{indent}{marker} {}", item.body);
-            levels.push((item.indent, indent.len() + marker.len() + 1));
+            let line = item.line(&mut levels, line_indent, own_mark);
             if index + 1 < count {
                 format!("{line}{}", suffix(item.id))
             } else {
@@ -954,9 +1059,14 @@ pub fn paste(text: &str, blocks: &[Block], head: usize, pasted: &str) -> Option<
 /// checkbox, and the ID, as deleting to the line start would not.
 pub fn delete_to_text_start(text: &str, blocks: &[Block], head: usize) -> Option<Plan> {
     let (_, bounds) = list_line(text, blocks, head)?;
+    // Blanks left at the text start would widen the marker, out of line with the item's children.
+    let blanks = text[head..]
+        .bytes()
+        .take_while(|c| matches!(c, b' ' | b'\t'))
+        .count();
     (head > bounds.text_start && head <= bounds.text_end).then(|| {
         Plan::new(
-            vec![(bounds.text_start..head, String::new())],
+            vec![(bounds.text_start..head + blanks, String::new())],
             bounds.text_start,
         )
     })

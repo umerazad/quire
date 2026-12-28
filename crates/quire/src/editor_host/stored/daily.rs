@@ -12,6 +12,7 @@ use editor::Editor;
 use quire_core::daily::{
     DailyCalendar, DailyLayout, detect_layout, format_daily, read_settings, write_settings,
 };
+use quire_core::json::JsString;
 use quire_store::{index::SETTINGS_PAGE, notebook::Edit};
 use ui::{Color, Disableable, LabelSize, h_flex, v_flex};
 
@@ -160,6 +161,21 @@ impl StoredWindow {
             cx.subscribe(
                 index,
                 |this, _, _: &crate::query_index::IndexChanged, cx| this.refresh_queries(cx),
+            )
+            .detach();
+            cx.subscribe(
+                index,
+                |this, _, read: &crate::query_index::PagesRead, cx| {
+                    let listed = |(page, path): &(JsString, JsString)| {
+                        let mut pages = this.nav.pages.iter().map(|listed| &listed.page);
+                        pages.any(|listed| {
+                            listed.page == *page && listed.path == path.to_lossy_string()
+                        })
+                    };
+                    if !read.0.iter().all(listed) {
+                        this.refresh_catalogue(cx);
+                    }
+                },
             )
             .detach();
             let pages = self.session.borrow().open_pages();

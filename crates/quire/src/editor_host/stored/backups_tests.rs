@@ -131,6 +131,7 @@ fn backups_run_every_hour_while_open_and_wait_fifteen_minutes_after_a_failure(
     cx: &mut TestAppContext,
 ) {
     let notebook = open(&[page("p-a", "A.md", "- alpha")], cx);
+    super::tests::deactivate(notebook.window, cx);
     let destination = tempfile::tempdir().unwrap();
     let folder = destination.path().join("drive");
     fs::create_dir(&folder).unwrap();
@@ -174,6 +175,7 @@ fn edit(notebook: &Notebook, text: &str) {
 #[gpui::test]
 fn the_hourly_backup_skips_an_unchanged_notebook_but_back_up_now_does_not(cx: &mut TestAppContext) {
     let notebook = open(&[page("p-a", "A.md", "- alpha")], cx);
+    super::tests::deactivate(notebook.window, cx);
     let destination = tempfile::tempdir().unwrap();
     use_folder(&notebook, destination.path(), cx);
     let count = || completed(&notebook, destination.path()).len();

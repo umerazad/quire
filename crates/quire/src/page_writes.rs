@@ -236,16 +236,19 @@ fn write(
     // Saving each open page first makes its saved text equal its buffer, so taking in the new
     // version afterwards has nothing left to merge.
     for persistence in &open {
-        persistence.update(cx, |persistence, cx| {
-            persistence.save(cx);
-            persistence.hold();
-        });
+        persistence.update(cx, |persistence, cx| persistence.save_and_hold(cx));
     }
     cx.spawn(async move |cx| {
         idle(&open, cx).await;
         let deletion = matches!(kind, Kind::Delete(_));
-        let saved = match cx.update(|cx| edits(&writes, deletion, cx)) {
-            Some(edits) => {
+        let refusal = if deletion {
+            None
+        } else {
+            cx.update(|cx| unsaved(&open, cx))
+        };
+        let saved = match (refusal, cx.update(|cx| edits(&writes, deletion, cx))) {
+            (Some(refusal), _) => Err(refusal),
+            (None, Some(edits)) => {
                 let answer = match (&kind, &storage) {
                     (Kind::Delete(folder), NotebookBackend::Store(client)) => {
                         ask(client.delete_if_heads(edits, folder.clone())).await
@@ -265,7 +268,7 @@ fn write(
                     Err(error) => Err(error),
                 }
             }
-            None => Err(stale.to_owned()),
+            (None, None) => Err(stale.to_owned()),
         };
         cx.update(|cx| {
             let written = saved.is_ok();
@@ -293,6 +296,21 @@ fn write(
             }
         });
         saved.map(|acks| acks.len())
+    })
+}
+
+/// Why nothing may be written yet: an open page whose own save failed. Its typing is in the new
+/// text but not in the version it would merge that into.
+fn unsaved(open: &[Entity<PagePersistence>], cx: &App) -> Option<String> {
+    open.iter().find_map(|persistence| {
+        let persistence = persistence.read(cx);
+        (persistence.enabled() && persistence.has_error() && persistence.is_dirty(cx)).then(|| {
+            format!(
+                "Nothing was changed, because {} could not be saved first: {} Fix that, then try again.",
+                persistence.path(),
+                persistence.status(cx)
+            )
+        })
     })
 }
 

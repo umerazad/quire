@@ -9,6 +9,11 @@
 //! run's document tools would. FAKE_AI_TOOLS makes the calls it lists through the MCP server an
 //! ask run attaches before the stream, as Claude Code does.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "a stand-in process with no executor, whose pauses are what tests ask for"
+)]
+
 #[path = "fake_ai_cli/documents.rs"]
 mod documents;
 

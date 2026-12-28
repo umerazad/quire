@@ -487,14 +487,17 @@ fn refresh(
 }
 
 /// The caret that shows source in place of rendered syntax: the last selection's head while the
-/// editor has focus.
+/// editor or a PDF on it has focus. Folding that source as a PDF takes focus would move the PDF under
+/// the press.
 fn source_caret(
     editor: &Editor,
     snapshot: &MultiBufferSnapshot,
     window: &Window,
     cx: &App,
 ) -> Option<MultiBufferOffset> {
-    if !editor.focus_handle(cx).is_focused(window) {
+    if !editor.focus_handle(cx).is_focused(window)
+        && !crate::media::focus_is_inside(editor, window, cx)
+    {
         return None;
     }
     editor
@@ -771,9 +774,9 @@ impl Folding<'_> {
             Kind::Mark => self.hide(at.range.clone()),
             Kind::Preview => {
                 let (preview, text) = &sources.previews[index];
-                let key = key(("preview", index, &preview.target, &preview.source, text));
+                let key = key(("preview", &preview.target, &preview.source, text));
                 self.want(at.range.clone(), key, |folding| {
-                    preview_placeholder(folding.host.clone(), index, preview.clone(), text.clone())
+                    preview_placeholder(folding.host.clone(), preview.clone(), text.clone())
                 });
             }
             Kind::List | Kind::Media | Kind::Toolbar | Kind::Embed => {
@@ -1050,13 +1053,7 @@ fn refold_with(
     let mut folding = Folding {
         host,
         snapshot: &snapshot,
-        hidden: FoldPlaceholder {
-            collapsed_text: Some("".into()),
-            constrain_width: false,
-            merge_adjacent: false,
-            type_tag: Some(TypeId::of::<Projection>()),
-            ..Default::default()
-        },
+        hidden: crate::placeholder::hidden(TypeId::of::<Projection>()),
         bullets: BulletPalette::of(cx),
         external: ExternalPalette::of(cx),
         hover: editor
@@ -1336,125 +1333,119 @@ struct Bullet {
 /// the view's text and columns stay those of the hidden marker.
 fn bullet_placeholder(editor: WeakEntity<Editor>, bullet: Bullet) -> FoldPlaceholder {
     let bullet = Arc::new(bullet);
-    FoldPlaceholder {
-        collapsed_text: Some("".into()),
-        constrain_width: false,
-        merge_adjacent: false,
-        type_tag: Some(TypeId::of::<Projection>()),
-        render: Arc::new(move |_, range, _| {
-            use gpui::{InteractiveElement as _, ParentElement as _, Styled as _, px, rgb};
-            let Bullet {
-                number,
-                children,
-                collapsed,
-                palette,
-                hover,
-            } = &*bullet;
-            // Ids follow the fold, so a block added above leaves this one's placeholder as it was.
-            let id = fold_element_id(&range.start);
-            let key = children.as_ref().map(hover_key);
-            let (ink, ring) = (rgb(palette.ink), rgb(palette.ring));
-            let group = gpui::SharedString::from(format!("quire-bullet-{id}"));
-            let mark = match number {
-                Some(number) => gpui::div()
-                    .px(px(3.))
-                    .rounded(px(4.))
-                    .text_color(ink)
-                    .when(*collapsed, |mark| mark.bg(ring))
-                    .group_hover(group.clone(), |style| style.bg(ring))
-                    .child(number.clone()),
-                None => gpui::div()
-                    .size(px(14.))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .when(*collapsed, |mark| mark.bg(ring))
-                    .group_hover(group.clone(), |style| style.bg(ring))
-                    .child(gpui::div().size(px(6.)).rounded_full().bg(ink)),
-            };
-            let zoom_editor = editor.clone();
-            let text_start = range.end;
-            let bullet = pointer_control(("quire-bullet", id as usize))
-                .debug_selector(|| "quire-bullet".into())
-                .group(group)
+    crate::placeholder::over_nothing(TypeId::of::<Projection>(), move |range, _| {
+        use gpui::{InteractiveElement as _, ParentElement as _, Styled as _, px, rgb};
+        let Bullet {
+            number,
+            children,
+            collapsed,
+            palette,
+            hover,
+        } = &*bullet;
+        // Ids follow the fold, so a block added above leaves this one's placeholder as it was.
+        let id = fold_element_id(&range.start);
+        let key = children.as_ref().map(hover_key);
+        let (ink, ring) = (rgb(palette.ink), rgb(palette.ring));
+        let group = gpui::SharedString::from(format!("quire-bullet-{id}"));
+        let mark = match number {
+            Some(number) => gpui::div()
+                .px(px(3.))
+                .rounded(px(4.))
+                .text_color(ink)
+                .when(*collapsed, |mark| mark.bg(ring))
+                .group_hover(group.clone(), |style| style.bg(ring))
+                .child(number.clone()),
+            None => gpui::div()
+                .size(px(14.))
+                .rounded_full()
                 .flex()
                 .items_center()
                 .justify_center()
-                .min_w(px(18.))
-                .h_full()
-                .cursor_pointer()
-                .role(gpui::Role::Button)
-                .aria_label("Zoom into this block")
-                .child(mark)
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    zoom_editor
-                        .update(cx, |editor, cx| {
-                            crate::outline::zoom::zoom_from_bullet(editor, text_start, window, cx)
-                        })
-                        .ok();
-                });
-            let mut slot = gpui::div().flex_none().w(px(16.));
-            if let Some(children) =
-                children.filter(|_| *collapsed || key.is_some_and(|key| hover.shows(key)))
-            {
-                let fold_editor = editor.clone();
-                slot = slot.child(
-                    pointer_control(("quire-bullet-fold", id as usize))
-                        .debug_selector(|| "quire-bullet-fold".into())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .size(px(16.))
-                        .rounded(px(3.))
-                        .hover(|style| style.bg(ring))
-                        .role(gpui::Role::Button)
-                        .aria_label(if *collapsed {
-                            "Expand block"
+                .when(*collapsed, |mark| mark.bg(ring))
+                .group_hover(group.clone(), |style| style.bg(ring))
+                .child(gpui::div().size(px(6.)).rounded_full().bg(ink)),
+        };
+        let zoom_editor = editor.clone();
+        let text_start = range.end;
+        let bullet = pointer_control(("quire-bullet", id as usize))
+            .debug_selector(|| "quire-bullet".into())
+            .group(group)
+            .flex()
+            .items_center()
+            .justify_center()
+            .min_w(px(18.))
+            .h_full()
+            .cursor_pointer()
+            .role(gpui::Role::Button)
+            .aria_label("Zoom into this block")
+            .child(mark)
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                zoom_editor
+                    .update(cx, |editor, cx| {
+                        crate::outline::zoom::zoom_from_bullet(editor, text_start, window, cx)
+                    })
+                    .ok();
+            });
+        let mut slot = gpui::div().flex_none().w(px(16.));
+        if let Some(children) =
+            children.filter(|_| *collapsed || key.is_some_and(|key| hover.shows(key)))
+        {
+            let fold_editor = editor.clone();
+            slot = slot.child(
+                pointer_control(("quire-bullet-fold", id as usize))
+                    .debug_selector(|| "quire-bullet-fold".into())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(16.))
+                    .rounded(px(3.))
+                    .hover(|style| style.bg(ring))
+                    .role(gpui::Role::Button)
+                    .aria_label(if *collapsed {
+                        "Expand block"
+                    } else {
+                        "Collapse block"
+                    })
+                    .aria_expanded(!*collapsed)
+                    .child(
+                        ui::Icon::new(if *collapsed {
+                            ui::IconName::ChevronRight
                         } else {
-                            "Collapse block"
+                            ui::IconName::ChevronDown
                         })
-                        .aria_expanded(!*collapsed)
-                        .child(
-                            ui::Icon::new(if *collapsed {
-                                ui::IconName::ChevronRight
-                            } else {
-                                ui::IconName::ChevronDown
+                        .size(ui::IconSize::XSmall)
+                        .color(ui::Color::Muted),
+                    )
+                    .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        fold_editor
+                            .update(cx, |editor, cx| {
+                                crate::outline::folds::toggle_at(editor, children, window, cx)
                             })
-                            .size(ui::IconSize::XSmall)
-                            .color(ui::Color::Muted),
-                        )
-                        .on_click(move |_, window, cx| {
-                            cx.stop_propagation();
-                            fold_editor
-                                .update(cx, |editor, cx| {
-                                    crate::outline::folds::toggle_at(editor, children, window, cx)
-                                })
-                                .ok();
-                        }),
-                );
-            }
-            let hover = hover.clone();
-            let hover_editor = editor.clone();
-            // Only an item with children shows an arrow, so only its hover is tracked.
-            let key = key.unwrap_or(NOT_HOVERED);
-            gpui::div()
-                .id(("quire-bullet-marker", id as usize))
-                .flex()
-                .items_center()
-                .h_full()
-                .mr(px(2.))
-                .on_hover(move |hovered, _, cx| {
-                    if key != NOT_HOVERED {
-                        hover.set(true, key, *hovered, &hover_editor, cx)
-                    }
-                })
-                .child(slot)
-                .child(bullet)
-                .into_any_element()
-        }),
-    }
+                            .ok();
+                    }),
+            );
+        }
+        let hover = hover.clone();
+        let hover_editor = editor.clone();
+        // Only an item with children shows an arrow, so only its hover is tracked.
+        let key = key.unwrap_or(NOT_HOVERED);
+        gpui::div()
+            .id(("quire-bullet-marker", id as usize))
+            .flex()
+            .items_center()
+            .h_full()
+            .mr(px(2.))
+            .on_hover(move |hovered, _, cx| {
+                if key != NOT_HOVERED {
+                    hover.set(true, key, *hovered, &hover_editor, cx)
+                }
+            })
+            .child(slot)
+            .child(bullet)
+            .into_any_element()
+    })
 }
 
 fn projection_is_current(editor: &Editor, cx: &App) -> bool {
@@ -1545,13 +1536,16 @@ fn pointer_control(id: impl Into<gpui::ElementId>) -> gpui::Stateful<gpui::Div> 
         })
 }
 
-/// A clickable fold placeholder. `id` must outlive a refold, which mints new fold IDs: GPUI keeps
-/// a pressed element's click in state keyed by its ID, so a fold ID would drop a click whose
-/// release lands after an index reply refolds the view.
+/// A clickable fold placeholder of the fold starting `at`. Its element ID comes from that anchor, so
+/// it outlives a refold, which mints new fold IDs: GPUI keeps a pressed element's click in state
+/// keyed by its ID, and a changed ID would drop a click whose release lands after an index reply
+/// refolds the view. An ordinal would do that too when a block is added above.
 pub(crate) fn inline_control(
-    id: impl Into<gpui::ElementId>,
+    kind: &'static str,
+    at: &Anchor,
     editor: WeakEntity<Editor>,
 ) -> gpui::Stateful<gpui::Div> {
+    let id = (kind, fold_element_id(at) as usize);
     focusable_control(id, editor).on_mouse_down(gpui::MouseButton::Left, |_, window, cx| {
         window.prevent_default();
         cx.stop_propagation();
@@ -1774,12 +1768,10 @@ fn arrow_placeholder(
     kept: Option<char>,
     palette: ExternalPalette,
 ) -> FoldPlaceholder {
-    FoldPlaceholder {
-        collapsed_text: Some(kept.map_or_else(|| "↗".into(), |last| last.to_string().into())),
-        constrain_width: false,
-        merge_adjacent: false,
-        type_tag: Some(TypeId::of::<Projection>()),
-        render: Arc::new(move |_, _, cx| {
+    crate::placeholder::glyph(
+        TypeId::of::<Projection>(),
+        kept.unwrap_or('↗'),
+        move |_, cx| {
             use settings::Settings as _;
             let arrow = gpui::div()
                 .id(("quire-link-arrow", link.id))
@@ -1802,8 +1794,8 @@ fn arrow_placeholder(
                 })
                 .child(gpui::div().text_color(gpui::rgb(palette.arrow)).child("↗"))
                 .into_any_element()
-        }),
-    }
+        },
+    )
 }
 
 fn toggle_task_marker(
@@ -1879,7 +1871,6 @@ fn preview_label(preview: &AnchoredPreview, text: Option<&str>) -> String {
 
 fn preview_placeholder(
     editor: WeakEntity<Editor>,
-    ordinal: usize,
     preview: AnchoredPreview,
     text: Option<String>,
 ) -> FoldPlaceholder {
@@ -1887,17 +1878,15 @@ fn preview_placeholder(
     let resolved = text.is_some();
     // Zed's wrap and tab maps assume a placeholder's text cannot split, so it stays one character
     // and the rendered element carries the label.
-    FoldPlaceholder {
-        collapsed_text: Some(if resolved { "↗" } else { "?" }.into()),
-        constrain_width: false,
-        merge_adjacent: false,
-        type_tag: Some(TypeId::of::<Projection>()),
-        render: Arc::new(move |_, _, cx| {
+    crate::placeholder::glyph(
+        TypeId::of::<Projection>(),
+        if resolved { '↗' } else { '?' },
+        move |range, cx| {
             use theme::ActiveTheme;
             let editor = editor.clone();
             let preview = preview.clone();
             let colors = cx.theme().colors();
-            inline_control(("quire-block-preview", ordinal), editor.clone())
+            inline_control("quire-block-preview", &range.start, editor.clone())
                 .debug_selector(|| "quire-block-preview".into())
                 .role(gpui::Role::Link)
                 .aria_label(label.clone())
@@ -1926,8 +1915,8 @@ fn preview_placeholder(
                         .ok();
                 })
                 .into_any_element()
-        }),
-    }
+        },
+    )
 }
 
 /// Asks the notebook for the text of each previewed block not asked for yet, or of all of them
@@ -2030,18 +2019,16 @@ fn checkbox_placeholder(
     source: String,
     checked: bool,
 ) -> FoldPlaceholder {
-    FoldPlaceholder {
-        collapsed_text: Some(if checked { "☑" } else { "☐" }.into()),
-        constrain_width: false,
-        merge_adjacent: false,
-        type_tag: Some(TypeId::of::<Projection>()),
-        render: Arc::new(move |_, range, cx| {
+    crate::placeholder::glyph(
+        TypeId::of::<Projection>(),
+        if checked { '☑' } else { '☐' },
+        move |range, cx| {
             let editor = editor.clone();
             let source = source.clone();
             // Ids follow the fold, so a block added above leaves this one's placeholder as it was.
             let id = fold_element_id(&range.start) as usize;
             let group = gpui::SharedString::from(format!("quire-task-checkbox-{id}"));
-            inline_control(("quire-task-checkbox", id), editor.clone())
+            inline_control("quire-task-checkbox", &range.start, editor.clone())
                 .debug_selector(|| "quire-task-checkbox".into())
                 .group(group.clone())
                 .h_full()
@@ -2070,8 +2057,29 @@ fn checkbox_placeholder(
                         .ok();
                 })
                 .into_any_element()
-        }),
+        },
+    )
+}
+
+/// Where a caret in a nested item's indent belongs: at the item's marker. A block starts after its
+/// parent's share of the indent, so that share is hidden without being part of any block, and
+/// typing there would change the item's nesting.
+fn past_indent(
+    caret: MultiBufferOffset,
+    blocks: &[BlockAt],
+    snapshot: &MultiBufferSnapshot,
+) -> MultiBufferOffset {
+    let blank = |c: &char| matches!(c, ' ' | '\t');
+    let before = snapshot.reversed_chars_at(caret).find(|c| !blank(c));
+    if before.is_some_and(|c| c != '\n') {
+        return caret;
     }
+    let indent = snapshot.chars_at(caret).take_while(blank).count();
+    let next = blocks.partition_point(|block| block.start < caret);
+    blocks
+        .get(next)
+        .filter(|block| block.start.0 <= caret.0 + indent && block.start < block.content)
+        .map_or(caret, |block| block.start)
 }
 
 /// Keeps carets on visible text. On a task line the checkbox is visible too: a caret on the
@@ -2127,7 +2135,7 @@ fn clamp_carets(editor: &mut Editor, window: &mut Window, cx: &mut Context<Edito
             continue;
         }
         let from = previous.get(index).copied();
-        let mut position = selection.start;
+        let mut position = past_indent(selection.start, &layout.blocks, &snapshot);
         let mut collapsed = near(position, editor, cx);
         for block in &layout.blocks {
             // Each rule needs the caret at or past the block's marker, and blocks come in order.
@@ -2227,6 +2235,39 @@ pub(crate) fn select_to_text_end(
     editor.change_selections(Default::default(), window, cx, |s| s.select(selections));
 }
 
+/// Drops the blanks an edit would leave between a block's marker and its text. They show nowhere,
+/// and they widen the marker, which puts the text out of line with the block's children.
+fn keep_text_beside_marker(
+    range: &mut Range<MultiBufferOffset>,
+    inserted: &mut Arc<str>,
+    block: &AnchoredBlock,
+    content_start: MultiBufferOffset,
+    snapshot: &MultiBufferSnapshot,
+) {
+    let blank = |c: &char| matches!(c, ' ' | '\t');
+    if range.start != content_start
+        || block.marker.start.to_offset(snapshot) == content_start
+        || !snapshot
+            .reversed_chars_at(content_start)
+            .next()
+            .is_some_and(|c| blank(&c))
+    {
+        return;
+    }
+    let text = inserted.trim_start_matches([' ', '\t']);
+    if text.len() < inserted.len() {
+        *inserted = text.into();
+    }
+    if inserted.is_empty() {
+        range.end.0 += snapshot.chars_at(range.end).take_while(blank).count();
+    }
+}
+
+fn row_start(position: MultiBufferOffset, snapshot: &MultiBufferSnapshot) -> MultiBufferOffset {
+    let row = snapshot.offset_to_point(position).row;
+    snapshot.point_to_offset(language::Point::new(row, 0))
+}
+
 fn filter_edits(
     edits: &mut [ViewEdit],
     protected: &[AnchoredBlock],
@@ -2248,6 +2289,12 @@ fn filter_edits(
         }
         for block in protected.iter() {
             let content_start = text_start(block, snapshot);
+            // A selection can start at a task's checkbox, which comes before its text.
+            let marker_end = block.marker.end.to_offset(snapshot);
+            let selectable = marker_end.min(content_start);
+            for start in [marker_end, content_start] {
+                keep_text_beside_marker(range, inserted, block, start, snapshot);
+            }
             if intent == ViewEditIntent::Change
                 && inserted.is_empty()
                 && range.start <= content_start
@@ -2279,12 +2326,25 @@ fn filter_edits(
                 *range = id_start..id_start;
             }
             if inserted.is_empty() && range.start == content_start && range.end > id_end {
-                range.start = block.marker.start.to_offset(snapshot);
+                // Whole lines go with the marker. Up to the start of a later item's text, or into
+                // the hidden indent and marker before it, that item keeps its own marker and
+                // indent; partway into it, what is left needs this one.
+                let end = snapshot.offset_to_point(range.end);
+                if protected.iter().any(|next| {
+                    let start = text_start(next, snapshot);
+                    (row_start(start, snapshot)..=start).contains(&range.end)
+                }) {
+                    *range = row_start(range.start, snapshot)..row_start(range.end, snapshot);
+                } else if end.column == 0
+                    || end.column == snapshot.line_len(MultiBufferRow(end.row))
+                {
+                    range.start = block.marker.start.to_offset(snapshot);
+                }
             }
             // Typing over a block's text and the lines after it, to a line end, keeps the
             // block's hidden ID after the typed text, as rt does.
             if !inserted.is_empty()
-                && range.start >= content_start
+                && range.start >= selectable
                 && range.start <= id_start
                 && range.end > id_end
                 && matches!(snapshot.chars_at(range.end).next(), None | Some('\n'))
@@ -2300,7 +2360,7 @@ fn filter_edits(
             {
                 *range = content_start..content_start;
             }
-            if range.start >= content_start
+            if range.start >= selectable
                 && range.start <= id_start
                 && range.end > id_start
                 && range.end <= id_end
@@ -2662,6 +2722,11 @@ pub fn bind(editor: &Entity<Editor>, window: &mut Window, cx: &mut App) -> Resul
                 }
             },
         );
+        // Blurred comes only when the editor itself loses focus, not when a PDF in it then does.
+        let left = cx.on_focus_out(&editor.focus_handle(cx), window, |editor, _, window, cx| {
+            let Some(blocks) = editor.addon::<Projection>().map(|p| p.blocks.clone()) else { return; };
+            refold_with(editor, &blocks, Refold::Caret, window, cx);
+        });
         let source_subscription = cx.subscribe_in(&source, window, |editor, source, event: &language::BufferEvent, window, cx| {
             if matches!(event, language::BufferEvent::Reparsed | language::BufferEvent::LanguageChanged(_)) { rebuild(editor, source, window, cx); }
         });
@@ -2674,7 +2739,7 @@ pub fn bind(editor: &Entity<Editor>, window: &mut Window, cx: &mut App) -> Resul
         editor.register_addon(Projection {
             blocks: Arc::default(), links: Arc::default(), previews: Vec::new(), preview_text: HashMap::new(),
             requests: HashMap::new(), sequence: 0, parsed: None, heads: Vec::new(), syntax_folds: 0, style: Default::default(), styled: false, hover: Arc::default(), layout: None,
-            _subscriptions: vec![editor_subscription, source_subscription, theme_subscription],
+            _subscriptions: vec![editor_subscription, left, source_subscription, theme_subscription],
         });
         present(editor, true, cx);
         apply_spans(editor, &[], window, cx);

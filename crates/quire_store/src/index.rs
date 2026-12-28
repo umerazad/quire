@@ -12,9 +12,11 @@ mod query;
 mod references;
 mod schema;
 pub(crate) use schema::uri_path;
+#[cfg(test)]
+mod law_tests;
 mod tasks;
 #[cfg(test)]
-mod test_notebook;
+pub(crate) mod test_notebook;
 mod tools;
 
 pub use blocks::{BlockChoice, BlockPreview, HeadingTarget, PagePreview, heading_of};

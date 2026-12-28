@@ -8,6 +8,7 @@
 //! because it is loading, unresolved, or recursive, folds into a notice saying so. Embeds nest at
 //! most eight deep.
 
+use crate::editor_actions::on_action;
 use crate::references::{Follow, Target};
 use editor::{
     Addon, Editor, EditorEvent, EditorMode, FoldPlaceholder, SizingBehavior,
@@ -331,7 +332,11 @@ fn place(editor: &mut Editor, window: &mut Window, cx: &mut Context<Editor>) {
                 nested,
                 window,
                 |editor, nested, event: &EditorEvent, window, cx| match event {
-                    EditorEvent::BufferEdited => fit(editor, cx),
+                    // An undo puts the caret back before the embed shows its line again.
+                    EditorEvent::BufferEdited => {
+                        fit(editor, cx);
+                        reveal(editor, nested, window, cx);
+                    }
                     EditorEvent::SelectionsChanged { local: true } => {
                         reveal(editor, nested, window, cx)
                     }
@@ -403,7 +408,7 @@ fn fit(editor: &mut Editor, cx: &mut Context<Editor>) {
                         placement: BlockPlacement::Below(shown.spot.range.start),
                         height: (height > 0).then_some(height),
                         style: BlockStyle::Flex,
-                        render: render(nested.clone(), lifted, height == 0, link),
+                        render: render(outer.clone(), nested.clone(), lifted, height == 0, link),
                         priority: 0,
                     },
                 ));
@@ -462,6 +467,17 @@ fn content_rows(nested: &Entity<Editor>, cx: &mut App) -> u32 {
     })
 }
 
+/// Where `nested` is drawn in `editor`.
+fn placed(editor: &mut Editor, nested: &Entity<Editor>) -> Option<Placed> {
+    state(editor)
+        .shown
+        .iter()
+        .find_map(|shown| match &shown.content {
+            Content::Editor { editor, .. } if editor == nested => shown.block,
+            _ => None,
+        })
+}
+
 /// Scrolls the outermost view so the caret of `nested`, an embed in `editor`, stays in sight.
 /// A nested editor sizes to its content and never scrolls, so a caret moving in a tall embed
 /// would otherwise leave the screen.
@@ -491,14 +507,7 @@ fn reveal_row(
     window: &mut Window,
     cx: &mut Context<Editor>,
 ) {
-    let Some(placed) = state(editor)
-        .shown
-        .iter()
-        .find_map(|shown| match &shown.content {
-            Content::Editor { editor, .. } if editor == nested => shown.block,
-            _ => None,
-        })
-    else {
+    let Some(placed) = placed(editor, nested) else {
         return;
     };
     let display = editor.display_snapshot(cx);
@@ -591,6 +600,7 @@ fn nested(
         // An embed reads as part of the page: no line numbers, excerpt arrows, or scrollbar.
         nested.set_show_gutter(false, cx);
         nested.disable_scrollbars_and_minimap(window, cx);
+        nested.set_keeps_edit_keys(true);
         crate::page_menu::install(&mut nested);
         let embeds = state(&mut nested);
         embeds.chain = chain;
@@ -647,6 +657,7 @@ fn follow(
 /// Draws a nested editor in its block, `lifted` one row up onto the reference's folded line.
 /// A block without height (`empty`) still draws the one row it lifts.
 fn render(
+    outer: WeakEntity<Editor>,
     nested: Entity<Editor>,
     lifted: bool,
     empty: bool,
@@ -714,10 +725,33 @@ fn render(
                     .border_l_2()
                     .border_color(colors.border)
                     .child(nested.clone())
+                    .child(refit(outer.clone(), nested.clone(), rows))
                     .children(link),
             )
             .into_any_element()
     })
+}
+
+/// Drawn after `nested`, laid out with `rows`: sizes it again when it now needs another number. Its
+/// lines wrap anew in a narrower window, and in the background after an edit, and neither says so.
+fn refit(outer: WeakEntity<Editor>, nested: Entity<Editor>, rows: u32) -> impl IntoElement {
+    gpui::canvas(
+        move |_, window, cx| {
+            if content_rows(&nested, cx) == rows {
+                return;
+            }
+            window.defer(cx, move |window, cx| {
+                outer
+                    .update(cx, |outer, cx| {
+                        fit(outer, cx);
+                        reveal(outer, &nested, window, cx);
+                    })
+                    .ok();
+            });
+        },
+        |_, _, _, _| {},
+    )
+    .size_0()
 }
 
 /// What each embed's reference folds into while the caret is away: nothing for an embed that
@@ -734,51 +768,41 @@ pub(crate) fn headers(
     embeds
         .shown
         .iter()
-        .enumerate()
-        .map(|(ordinal, shown)| {
+        .map(|shown| {
             let Some(notice) = shown.notice() else {
                 // Draws nothing, but keeps text: Zed's block map loses count of rows when a
                 // row with blocks below it folds to no text at all, and panics when they go.
-                let placeholder = FoldPlaceholder {
-                    collapsed_text: Some("↳".into()),
-                    constrain_width: false,
-                    merge_adjacent: false,
-                    type_tag: Some(type_tag),
-                    ..Default::default()
-                };
+                let placeholder = crate::placeholder::glyph(type_tag, '↳', |_, _| {
+                    gpui::Empty.into_any_element()
+                });
                 return (shown.spot.clone(), placeholder);
             };
             let original = shown.resolved.as_ref().map(|_| shown.spot.target.clone());
             let host = host.clone();
-            let placeholder = FoldPlaceholder {
-                collapsed_text: Some("↳".into()),
-                constrain_width: false,
-                merge_adjacent: false,
-                type_tag: Some(type_tag),
-                render: Arc::new(move |_, _, cx| {
-                    use theme::ActiveTheme;
-                    let colors = cx.theme().colors();
-                    let host = host.clone();
-                    let original = original.clone();
-                    crate::editor_projection::inline_control(
-                        ("quire-embed-notice", ordinal),
-                        host.clone(),
-                    )
-                    .debug_selector(|| "quire-embed-notice".into())
-                    .role(gpui::Role::Link)
-                    .aria_label(notice.clone())
-                    .cursor_pointer()
-                    .text_color(colors.text_muted)
-                    .child(notice.clone())
-                    .on_click(move |event, window, cx| {
-                        cx.stop_propagation();
-                        if let Some(original) = original.clone() {
-                            follow(&host, original, event.modifiers().shift, window, cx);
-                        }
-                    })
-                    .into_any_element()
-                }),
-            };
+            let placeholder = crate::placeholder::glyph(type_tag, '↳', move |range, cx| {
+                use theme::ActiveTheme;
+                let colors = cx.theme().colors();
+                let host = host.clone();
+                let original = original.clone();
+                crate::editor_projection::inline_control(
+                    "quire-embed-notice",
+                    &range.start,
+                    host.clone(),
+                )
+                .debug_selector(|| "quire-embed-notice".into())
+                .role(gpui::Role::Link)
+                .aria_label(notice.clone())
+                .cursor_pointer()
+                .text_color(colors.text_muted)
+                .child(notice.clone())
+                .on_click(move |event, window, cx| {
+                    cx.stop_propagation();
+                    if let Some(original) = original.clone() {
+                        follow(&host, original, event.modifiers().shift, window, cx);
+                    }
+                })
+                .into_any_element()
+            });
             (shown.spot.clone(), placeholder)
         })
         .collect()
@@ -935,26 +959,14 @@ fn cross(editor: &Entity<Editor>, down: bool, window: &mut Window, cx: &mut App)
 
 pub fn init(cx: &mut App) {
     cx.observe_new(|editor: &mut Editor, _, cx| {
-        let handle = cx.entity().downgrade();
-        let register = |down: bool| {
-            let handle = handle.clone();
-            move |window: &mut Window, cx: &mut App| {
-                if !handle
-                    .upgrade()
-                    .is_some_and(|editor| cross(&editor, down, window, cx))
-                {
-                    cx.propagate();
-                }
-            }
-        };
-        let down = register(true);
-        editor
-            .register_action(move |_: &CaretDownAcrossEmbed, window, cx| down(window, cx))
-            .detach();
-        let up = register(false);
-        editor
-            .register_action(move |_: &CaretUpAcrossEmbed, window, cx| up(window, cx))
-            .detach();
+        on_action(
+            editor,
+            cx,
+            |editor, _: &CaretDownAcrossEmbed, window, cx| cross(editor, true, window, cx),
+        );
+        on_action(editor, cx, |editor, _: &CaretUpAcrossEmbed, window, cx| {
+            cross(editor, false, window, cx)
+        });
     })
     .detach();
     const ARROWS: &str = "Editor && !QuireControl && !showing_completions && !showing_code_actions && vim_mode != operator && vim_mode != waiting";
@@ -991,21 +1003,40 @@ pub(crate) fn is_nested(editor: &Editor) -> bool {
 }
 
 /// The nested editors this view shows, in page order.
-#[cfg(test)]
 pub(crate) fn nested_editors(editor: &Editor) -> Vec<Entity<Editor>> {
     editor
         .addon::<Embeds>()
-        .map(|embeds| {
-            embeds
-                .shown
-                .iter()
-                .filter_map(|shown| match &shown.content {
-                    Content::Editor { editor, .. } => Some(editor.clone()),
-                    _ => None,
-                })
-                .collect()
+        .into_iter()
+        .flat_map(|embeds| &embeds.shown)
+        .filter_map(|shown| match &shown.content {
+            Content::Editor { editor, .. } => Some(editor.clone()),
+            _ => None,
         })
-        .unwrap_or_default()
+        .collect()
+}
+
+/// Whether an embed this view shows has the focus, or one within it does.
+pub(crate) fn focus_is_inside(editor: &Editor, window: &Window, cx: &App) -> bool {
+    nested_editors(editor)
+        .iter()
+        .any(|nested| nested.focus_handle(cx).contains_focused(window, cx))
+}
+
+/// Whether every embed is as tall as what it shows, so none hides its last rows.
+#[cfg(test)]
+pub(crate) fn fitted(editor: &Editor, cx: &mut App) -> bool {
+    let embeds: Vec<_> = editor
+        .addon::<Embeds>()
+        .into_iter()
+        .flat_map(|embeds| &embeds.shown)
+        .filter_map(|shown| match &shown.content {
+            Content::Editor { editor, .. } => Some((editor.clone(), shown.block)),
+            _ => None,
+        })
+        .collect();
+    embeds
+        .into_iter()
+        .all(|(nested, block)| block.is_some_and(|block| block.rows == content_rows(&nested, cx)))
 }
 
 /// What each embed in this view names, in page order: its link to the source when it shows its

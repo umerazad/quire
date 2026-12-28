@@ -880,6 +880,8 @@ impl Client<FolderNotebook> {
 #[cfg(test)]
 mod folder_move_tests;
 #[cfg(test)]
+mod law_tests;
+#[cfg(test)]
 mod rt_tests;
 #[cfg(test)]
 mod tests;

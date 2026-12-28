@@ -53,7 +53,11 @@ fn builds_the_reference_registration_commands() {
 /// A folder holding the fake CLI as `claude` and `codex`, and a host that searches only it.
 fn installed(bench: &Bench, extra: &[(&str, &str)]) -> Host {
     for name in ["claude", "codex"] {
-        std::os::unix::fs::symlink(fake_cli(), bench.folder.path().join(name)).unwrap();
+        let program = bench.folder.path().join(name);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(fake_cli(), program).unwrap();
+        #[cfg(windows)]
+        std::fs::copy(fake_cli(), program.with_extension("exe")).unwrap();
     }
     Host {
         search: Some(vec![bench.folder.path().to_owned()]),

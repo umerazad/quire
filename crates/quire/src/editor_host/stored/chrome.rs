@@ -724,7 +724,8 @@ impl StoredWindow {
                     .child(
                         ui::ButtonLike::new("files-new-page")
                             .child(
-                                ui::Icon::from_path(sidebar_views::NEW_FILE)
+                                crate::quire_assets::QuireIcon::FilePlus
+                                    .icon()
                                     .size(ui::IconSize::Small)
                                     .color(Color::Muted),
                             )

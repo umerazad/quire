@@ -143,6 +143,8 @@ impl StoredWindow {
         match locate(analysis.read(cx), &pending.jump, cx) {
             Reveal::At(offset) => {
                 self.nav.jump = None;
+                // The place may be outside the block the page was left zoomed to.
+                editor.update(cx, |editor, cx| editor.close_zoom(0, window, cx));
                 source.update(cx, |editor, cx| {
                     editor.change_selections(
                         SelectionEffects::scroll(Autoscroll::center()),
@@ -155,7 +157,7 @@ impl StoredWindow {
                         },
                     )
                 });
-                window.focus(&source.focus_handle(cx), cx);
+                window.focus(&editor.read(cx).shown_focus(cx), cx);
             }
             Reveal::Missing => self.nav.jump = None,
             Reveal::Waiting => {

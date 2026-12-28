@@ -24,6 +24,8 @@ pub(super) fn saved(notebook: &Notebook, cx: &mut TestAppContext) {
 }
 
 pub(super) fn reopen(notebook: Notebook, first: &str, cx: &mut TestAppContext) -> Notebook {
+    // The test platform keeps the active window alive even once it is closed.
+    super::tests::deactivate(notebook.window, cx);
     cx.update_window(notebook.window.into(), |_, window, _| {
         window.remove_window()
     })
@@ -39,7 +41,7 @@ pub(super) fn reopen(notebook: Notebook, first: &str, cx: &mut TestAppContext) -
     let mut session = session.unwrap();
     let page = cx.update(|cx| session.open_page(first.into(), cx));
     let path = notebook.path.clone();
-    let window = cx.add_window(|window, cx| {
+    let window = super::tests::show(cx, |window, cx| {
         StoredWindow::new(session, page.clone(), path.clone(), "nb".into(), window, cx)
     });
     let reopened = Notebook {

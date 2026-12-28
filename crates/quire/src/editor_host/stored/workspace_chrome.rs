@@ -8,6 +8,7 @@ use super::super::page_views::tidy_blocked;
 use super::*;
 use crate::app_menus::{ShowNotebookFolder, TogglePageDetails, ToggleVim};
 use crate::navigation::pointer_menu::{Entry, Item};
+use crate::quire_assets::QuireIcon;
 use gpui::{AnyElement, ClickEvent, Pixels, Point, SharedString};
 use quire_core::markdown::plural;
 use ui::{
@@ -18,9 +19,6 @@ use ui::{
 
 /// The page actions menu's name, as the reference labels its button.
 pub(in crate::editor_host::stored) const PAGE_ACTIONS: &str = "Page actions";
-
-const SUN: &str = "icons/quire/chrome/sun.svg";
-const MOON: &str = "icons/quire/chrome/moon.svg";
 
 impl StoredWindow {
     /// The notebook's name at the start of the breadcrumb: its folder's name.
@@ -107,7 +105,14 @@ impl StoredWindow {
             .child(
                 ButtonLike::new("appearance")
                     .aria_label(appearance)
-                    .child(Icon::from_path(if dark { SUN } else { MOON }))
+                    .child(
+                        if dark {
+                            QuireIcon::Sun
+                        } else {
+                            QuireIcon::Moon
+                        }
+                        .icon(),
+                    )
                     .tooltip(Tooltip::text(appearance))
                     .on_click(|_, _, cx| crate::preferences::toggle_appearance(cx)),
             )
@@ -455,7 +460,7 @@ impl StoredWindow {
         let context = self
             .editor
             .as_ref()
-            .map(|editor| editor.read(cx).source.focus_handle(cx));
+            .map(|editor| editor.read(cx).shown_focus(cx));
         self.deploy_menu(PAGE_ACTIONS.into(), entries, context, position, window, cx);
     }
 }

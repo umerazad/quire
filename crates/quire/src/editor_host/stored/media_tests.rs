@@ -124,7 +124,7 @@ pub(super) fn open_with_attachments(
     drop(store);
     let mut session = NotebookSession::open(path.clone(), "nb".into(), "local".into()).unwrap();
     let opened = cx.update(|cx| session.open_page("p".into(), cx));
-    let window = cx.add_window(|window, cx| {
+    let window = super::tests::show(cx, |window, cx| {
         StoredWindow::new(
             session,
             opened.clone(),

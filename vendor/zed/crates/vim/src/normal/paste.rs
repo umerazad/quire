@@ -260,7 +260,8 @@ impl Vim {
                     .zip(mark_start_adjustments.iter())
                     .map(|(anchor, &adj)| {
                         let offset = anchor.to_offset(&buffer_snapshot) + adj;
-                        buffer_snapshot.anchor_before(offset)
+                        buffer_snapshot
+                            .anchor_before(buffer_snapshot.clip_offset(offset, Bias::Left))
                     })
                     .collect();
                 let end_anchors: Vec<_> = mark_start_anchors
@@ -268,7 +269,9 @@ impl Vim {
                     .zip(paste_text_last_character_offsets.iter())
                     .map(|(anchor, &last_character_offset)| {
                         let start = anchor.to_offset(&buffer_snapshot);
-                        let end = start + last_character_offset;
+                        // An edit filter may have inserted less than was put.
+                        let end =
+                            buffer_snapshot.clip_offset(start + last_character_offset, Bias::Left);
                         buffer_snapshot.anchor_after(end)
                     })
                     .collect();

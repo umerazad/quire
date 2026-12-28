@@ -109,7 +109,8 @@ fn choose(notebook: &Notebook, items: &[String], label: &str, cx: &mut TestAppCo
         .filter(|item| *item != "-" && !item.ends_with("(disabled)"))
         .position(|item| item.trim_start_matches("[x] ").trim_start_matches("[ ] ") == label)
         .unwrap_or_else(|| panic!("{label} is not an enabled item of {items:?}"));
-    for _ in 0..=at {
+    cx.dispatch_action(notebook.window.into(), menu::SelectFirst);
+    for _ in 0..at {
         cx.simulate_keystrokes(notebook.window.into(), "down");
     }
     cx.simulate_keystrokes(notebook.window.into(), "enter");

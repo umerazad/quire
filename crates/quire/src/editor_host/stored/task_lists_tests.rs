@@ -84,10 +84,14 @@ fn click(
             && cx.read(|cx| crate::task_lists::settled(editor.read(cx), cx))
     });
     draw(notebook, cx);
+    wait_until(cx, selector, |cx| {
+        draw(notebook, cx);
+        gpui::VisualTestContext::from_window(notebook.window.into(), cx)
+            .debug_bounds(selector)
+            .is_some()
+    });
     let mut visual = gpui::VisualTestContext::from_window(notebook.window.into(), cx);
-    let bounds = visual
-        .debug_bounds(selector)
-        .unwrap_or_else(|| panic!("no element {selector}"));
+    let bounds = visual.debug_bounds(selector).unwrap();
     visual.simulate_click(bounds.center(), Default::default());
 }
 
@@ -467,6 +471,24 @@ fn ticking_a_task_whose_page_is_open_in_another_tab_updates_that_tab(cx: &mut Te
     cx.read(|cx| assert_eq!(editor.read(cx).text(cx), "- {{tasks: next}}\n"));
 }
 
+/// Waits until the list has read "first" again with its due date set to `date`.
+fn wait_for_date(
+    notebook: &Notebook,
+    editor: &Entity<editor::Editor>,
+    date: Option<&str>,
+    cx: &mut TestAppContext,
+) {
+    wait_until(cx, "the list's own copy of the date", |cx| {
+        draw(notebook, cx);
+        let sources = cx.read(|cx| crate::task_lists::sources(editor.read(cx), cx));
+        let first = sources.iter().find(|raw| raw.contains("first"));
+        first.is_some_and(|raw| match date {
+            Some(date) => raw.contains(date),
+            None => !raw.contains("📅"),
+        })
+    });
+}
+
 /// Each open row of a live list ends with a calendar menu and buttons that make the task due
 /// tomorrow or next Monday; T and W do the same for the highlighted task.
 #[gpui::test]
@@ -493,9 +515,11 @@ fn quick_date_buttons_and_keys_push_listed_tasks(cx: &mut TestAppContext) {
         page(cx) == "- {{tasks: next}}\n- [ ] first #next 📅 [[2026-11-02]]\n"
     });
 
+    wait_for_date(&notebook, &editor, Some("2026-11-02"), cx);
     click(&notebook, &editor, "quire-task-list-dates-0", cx);
     click(&notebook, &editor, "MENU_ITEM-Clear due date", cx);
     wait_until(cx, "the cleared due date", |cx| page(cx) == HERE);
+    wait_for_date(&notebook, &editor, None, cx);
     click(&notebook, &editor, "quire-task-list-dates-0", cx);
     click(&notebook, &editor, "MENU_ITEM-Next week · Nov 2", cx);
     wait_until(cx, "the due date from the menu", |cx| {
@@ -524,4 +548,34 @@ fn quick_date_buttons_and_keys_push_listed_tasks(cx: &mut TestAppContext) {
         page(cx) == "- {{tasks: next}}\n- [ ] first #next 📅 [[2026-10-31]]\n"
             && stored(&notebook, "h") == page(cx)
     });
+}
+
+/// The menu belongs to the task it was opened on. It named a row, so a task that sorted above it
+/// meanwhile, here from another page's save, moved the choice to the wrong task.
+#[gpui::test]
+fn a_due_date_menu_keeps_its_task_when_the_list_sorts_anew(cx: &mut TestAppContext) {
+    let pages = [
+        ("h", "Here.md", "- {{tasks: next}}\n"),
+        ("n", "New.md", "- nothing\n"),
+        ("o", "Other.md", "- [ ] plan #next\n- [ ] call #next\n"),
+    ];
+    let (notebook, editor) = open_in_write(&pages, "h", false, cx);
+    let (plan, call) = ("[ ] plan · Next · Other", "[ ] call · Next · Other");
+    wait_for_lines(&notebook, &editor, &[&[plan, call]], cx);
+    click(&notebook, &editor, "quire-task-list-dates-1", cx);
+    let store = NotebookStore::open(&notebook.path, "nb", "local").unwrap();
+    save(&store, "n", "New.md", "- [ ] new #next 📅 [[2026-10-30]]\n");
+    wait_until(cx, "the new task first", |cx| {
+        draw(&notebook, cx);
+        let rows = lines(&editor, cx).concat();
+        rows.len() == 3 && rows[0].contains("new") && rows[2] == call
+    });
+    click(&notebook, &editor, "MENU_ITEM-Tomorrow · Oct 31", cx);
+    wait_until(cx, "the call's due date", |_| {
+        stored(&notebook, "o") != "- [ ] plan #next\n- [ ] call #next\n"
+    });
+    assert_eq!(
+        stored(&notebook, "o"),
+        "- [ ] plan #next\n- [ ] call #next 📅 [[2026-10-31]]\n"
+    );
 }

@@ -83,7 +83,7 @@ pub(super) fn open_configured(
     drop(store);
     let mut session = NotebookSession::open(path.clone(), "nb".into(), "local".into()).unwrap();
     let page = cx.update(|cx| session.open_page(first.into(), cx));
-    let window = cx.add_window(|window, cx| {
+    let window = show(cx, |window, cx| {
         let mut view =
             StoredWindow::new(session, page.clone(), path.clone(), "nb".into(), window, cx);
         configure(&mut view);
@@ -96,6 +96,30 @@ pub(super) fn open_configured(
     };
     settle(&notebook, cx);
     notebook
+}
+
+/// Opens a notebook window as a person sees it, the active one. Tests open theirs only here.
+pub(in crate::editor_host::stored) fn show(
+    cx: &mut TestAppContext,
+    build: impl FnOnce(&mut Window, &mut gpui::Context<StoredWindow>) -> StoredWindow,
+) -> gpui::WindowHandle<StoredWindow> {
+    let window = cx.add_window(build);
+    activate(window, cx);
+    window
+}
+
+/// Makes `window` the active one, as a window a person uses is. A test window starts inactive, and
+/// GPUI reports focus moving only in an active window.
+pub(super) fn activate(window: gpui::WindowHandle<StoredWindow>, cx: &mut TestAppContext) {
+    window
+        .update(cx, |_, window, _| window.activate_window())
+        .unwrap();
+}
+
+/// Puts `window` in the background. Its caret stops blinking there, so a test can skip hours of the
+/// fake clock without two frames for every second of them.
+pub(super) fn deactivate(window: gpui::WindowHandle<StoredWindow>, cx: &mut TestAppContext) {
+    gpui::VisualTestContext::from_window(window.into(), cx).deactivate_window();
 }
 
 pub(super) fn settle(notebook: &Notebook, cx: &mut TestAppContext) {
@@ -152,6 +176,16 @@ pub(super) fn active(notebook: &Notebook, cx: &mut TestAppContext) -> String {
 /// The text after the caret on its line in the Write editor of the main page, or of the side
 /// pane when `side`.
 pub(super) fn caret_text(notebook: &Notebook, side: bool, cx: &mut TestAppContext) -> String {
+    wait_until(cx, "the page's editor", |cx| {
+        read(notebook, cx, |view, _| match side {
+            true => view
+                .nav
+                .side
+                .as_ref()
+                .is_some_and(|side| side.editor.is_some()),
+            false => view.editor.is_some(),
+        })
+    });
     let editor = read(notebook, cx, |view, cx| {
         let window = match side {
             true => view.nav.side.as_ref().and_then(|side| side.editor.clone()),
@@ -615,5 +649,100 @@ fn notebook_ctrl_keys_win_over_vim_inside_a_page(cx: &mut TestAppContext) {
         active(&notebook, cx),
         "a",
         "Ctrl-W closes the tab in Insert mode instead of deleting a word"
+    );
+}
+
+/// A page left zoomed takes the keyboard in its zoom when it is shown again, and a jump to a block
+/// the zoom hides shows the whole page.
+#[gpui::test]
+fn a_zoomed_page_takes_the_keyboard_where_it_shows(cx: &mut TestAppContext) {
+    let pages = [
+        ("z", "Zoomed.md", "- Parent ^p\n  - Child ^c\n- Last ^l\n"),
+        ("b", "Beta.md", "- banana\n"),
+    ];
+    let notebook = open_notebook(&pages, "z", cx);
+    super::fold_tests::show_written(&notebook, cx);
+    let visit = |page: &str, jump: Option<crate::navigation::Jump>, cx: &mut TestAppContext| {
+        notebook
+            .window
+            .update(cx, |view, window, cx| {
+                view.open_page_at(page.into(), jump, false, window, cx)
+            })
+            .unwrap();
+        wait_until(cx, "the page", |cx| {
+            draw(&notebook, cx);
+            read(&notebook, cx, |view, cx| {
+                view.page.read(cx).id() == page && view.editor.is_some()
+            })
+        });
+    };
+    let shown = |cx: &mut TestAppContext| {
+        notebook
+            .window
+            .update(cx, |view, window, cx| {
+                let editor = view.editor.clone().unwrap();
+                let editor = editor.read(cx);
+                (
+                    editor.zooms[0].is_some(),
+                    editor.shown_focus(cx).is_focused(window),
+                )
+            })
+            .unwrap()
+    };
+    notebook
+        .window
+        .update(cx, |view, window, cx| view.focus_active(window, cx))
+        .unwrap();
+    draw(&notebook, cx);
+    cx.dispatch_action(notebook.window.into(), crate::outline::ZoomIn);
+    wait_until(cx, "the zoom", |cx| shown(cx) == (true, true));
+    visit("b", None, cx);
+    visit("z", None, cx);
+    assert_eq!(shown(cx), (true, true), "the hidden page took the keyboard");
+    visit("z", Some(crate::navigation::Jump::block("l")), cx);
+    wait_until(cx, "the whole page", |cx| shown(cx) == (false, true));
+}
+
+/// Focus goes back only to something on screen: Help outlives the palette it was opened over, and
+/// the side pane closes while a browser, not the page, is shown.
+#[gpui::test]
+fn focus_returns_to_what_is_on_screen(cx: &mut TestAppContext) {
+    let notebook = open_notebook(&PAGES, "a", cx);
+    wait_until(cx, "the first page", |cx| {
+        read(&notebook, cx, |view, _| view.editor.is_some())
+    });
+    let run = |action: &dyn gpui::Action, cx: &mut TestAppContext| {
+        cx.update_window(notebook.window.into(), |_, window, cx| {
+            window.dispatch_action(action.boxed_clone(), cx)
+        })
+        .unwrap();
+        for _ in 0..3 {
+            cx.run_until_parked();
+            draw(&notebook, cx);
+        }
+    };
+    let on_screen = |cx: &mut TestAppContext| {
+        notebook
+            .window
+            .update(cx, |view, window, cx| {
+                window
+                    .focused(cx)
+                    .is_some_and(|focused| view.nav.loading_focus.contains(&focused, window))
+            })
+            .unwrap()
+    };
+    run(&crate::navigation::FindPage, cx);
+    run(&crate::help::OpenHelp, cx);
+    assert!(read(&notebook, cx, |view, _| view.nav.palette.is_none()));
+    cx.simulate_keystrokes(notebook.window.into(), "escape");
+    draw(&notebook, cx);
+    assert!(read(&notebook, cx, |view, _| view.help.is_none()));
+    assert!(on_screen(cx), "Help gave focus back to the closed palette");
+    run(&crate::navigation::ToggleSidePane, cx);
+    run(&crate::navigation::ShowTasks, cx);
+    run(&crate::navigation::ToggleSidePane, cx);
+    assert!(
+        on_screen(cx),
+        "the closing side pane focused the hidden page"
     );
 }

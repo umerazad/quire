@@ -455,7 +455,10 @@ pub async fn create_page_with(
         .map_err(|error| format!("{error:#}"))?;
     let page = if heads.is_empty() {
         derived
-    } else if lives_at(&storage, heads, &path).await? {
+    } else if matches!(storage, NotebookBackend::Folder(_))
+        || lives_at(&storage, heads, &path).await?
+    {
+        // In a folder a page's identity is its file's path, so the file is there.
         return Err(exists());
     } else {
         format!("p-{}", uuid::Uuid::new_v4())

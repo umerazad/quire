@@ -24,10 +24,7 @@ impl StoredWindow {
         let help = cx.new(|cx| HelpWindow::new(true, window, cx));
         cx.subscribe_in(&help, window, move |this, _, _: &CloseHelp, window, cx| {
             this.help = None;
-            match &returning {
-                Some(focus) => window.focus(focus, cx),
-                None => window.focus_next(cx),
-            }
+            this.give_back(returning.as_ref(), window, cx);
             cx.notify();
         })
         .detach();
@@ -45,7 +42,9 @@ impl StoredWindow {
                 .min_h_0()
                 .border_l_1()
                 .border_color(cx.theme().colors().border)
-                .child(help)
+                .child(
+                    gpui::AnyView::from(help).cached(gpui::StyleRefinement::default().size_full()),
+                )
                 .into_any_element(),
         )
     }

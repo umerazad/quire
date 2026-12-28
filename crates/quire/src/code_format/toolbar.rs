@@ -8,7 +8,7 @@ use editor::{Editor, FoldPlaceholder};
 use gpui::{App, Context, SharedString, WeakEntity, prelude::*};
 use language::BufferSnapshot;
 use multi_buffer::{Anchor, MultiBufferOffset, ToOffset};
-use std::{any::TypeId, ops::Range, sync::Arc};
+use std::{any::TypeId, ops::Range};
 
 pub const PLAIN: &str = "Plain text";
 pub const FORMAT: &str = "Format code";
@@ -178,13 +178,10 @@ pub(crate) fn headers(
         .map(|(ordinal, spot)| {
             let shown = toolbar(editor, spot, cx);
             let host = host.clone();
-            let placeholder = FoldPlaceholder {
-                collapsed_text: Some(shown.text().into()),
-                constrain_width: false,
-                merge_adjacent: false,
-                type_tag: Some(type_tag),
-                render: Arc::new(move |_, range, cx| render(&shown, ordinal, &host, range, cx)),
-            };
+            let placeholder =
+                crate::placeholder::label(type_tag, shown.text().into(), move |range, cx| {
+                    render(&shown, ordinal, &host, range, cx)
+                });
             (spot.clone(), placeholder)
         })
         .collect()
@@ -201,7 +198,7 @@ fn render(
     let colors = cx.theme().colors();
     let start = range.start;
     let button = |kind: &'static str, label: &'static str| {
-        crate::editor_projection::inline_control((kind, ordinal), host.clone())
+        crate::editor_projection::inline_control(kind, &start, host.clone())
             .debug_selector(move || format!("{kind}-{ordinal}"))
             .role(gpui::Role::Button)
             .aria_label(label)
@@ -212,7 +209,7 @@ fn render(
     };
     let language = {
         let host = host.clone();
-        crate::editor_projection::inline_control(("quire-code-language", ordinal), host.clone())
+        crate::editor_projection::inline_control("quire-code-language", &start, host.clone())
             .debug_selector(move || format!("quire-code-language-{ordinal}"))
             .aria_label(format!("{} code block", shown.language))
             .cursor_text()

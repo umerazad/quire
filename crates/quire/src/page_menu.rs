@@ -90,14 +90,10 @@ fn register<A: gpui::Action>(
     cx: &mut Context<Editor>,
     act: impl Fn(&mut Editor, &mut Window, &mut Context<Editor>) + 'static,
 ) {
-    let handle = cx.entity().downgrade();
-    editor
-        .register_action(move |_: &A, window, cx| {
-            if let Some(editor) = handle.upgrade() {
-                editor.update(cx, |editor, cx| act(editor, window, cx));
-            }
-        })
-        .detach();
+    crate::editor_actions::on_action(editor, cx, move |editor, _: &A, window, cx| {
+        editor.update(cx, |editor, cx| act(editor, window, cx));
+        true
+    });
 }
 
 pub fn init(cx: &mut App) {

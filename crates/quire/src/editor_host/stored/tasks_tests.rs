@@ -4,7 +4,7 @@
 
 use super::super::*;
 use super::tags_tests::stored;
-use super::tests::{Notebook, caret_text, key, open_notebook, read, wait_until};
+use super::tests::{Notebook, caret_text, key, open_notebook, read, save, wait_until};
 use super::workspace_tests::{reopen, saved};
 use crate::navigation::tasks::{TasksView, next_action};
 use gpui::TestAppContext;
@@ -80,18 +80,28 @@ fn keys(notebook: &Notebook, keys: &str, cx: &mut TestAppContext) {
 
 /// Waits until the stored page reads `expected`, for changes the index has yet to see.
 fn wait_stored(notebook: &Notebook, page: &str, expected: &str, cx: &mut TestAppContext) {
-    wait_until(cx, "the stored page", |_| {
-        stored(notebook, page) == expected
-    });
+    crate::test_wait::until(
+        cx,
+        std::time::Duration::from_millis(5),
+        |cx| cx.run_until_parked(),
+        |_| stored(notebook, page) == expected,
+        |cx| {
+            format!(
+                "{page} to hold {expected:?}; it holds {:?}, and the list says {:?}",
+                stored(notebook, page),
+                message(notebook, cx)
+            )
+        },
+    );
 }
 
 fn wait_rows(notebook: &Notebook, expected: &[&str], cx: &mut TestAppContext) {
+    let mut tick = crate::test_wait::paced(std::time::Duration::from_millis(200));
     crate::test_wait::until(
         cx,
         std::time::Duration::ZERO,
         |cx| {
-            cx.executor()
-                .advance_clock(std::time::Duration::from_millis(200));
+            tick(cx);
             settle_tasks(notebook, cx);
         },
         |cx| texts(notebook, cx) == expected,
@@ -482,7 +492,12 @@ fn wait_for_page(notebook: &Notebook, title: &str, cx: &mut TestAppContext) -> S
     wait_until(cx, "the created page", |cx| {
         notebook
             .window
-            .update(cx, |view, _, cx| view.refresh_catalogue(cx))
+            .update(cx, |view, _, cx| {
+                // A new request drops the one in flight, so asking on every look could starve it.
+                if view.nav.catalogue.is_none() {
+                    view.refresh_catalogue(cx);
+                }
+            })
             .unwrap();
         cx.run_until_parked();
         found = read(notebook, cx, |view, _| {
@@ -875,7 +890,16 @@ fn quick_date_buttons_and_keys_push_due_dates(cx: &mut TestAppContext) {
     choose(&notebook, TaskView::Next, cx);
     wait_rows(&notebook, &["Plan", "Call"], cx);
     let click = |selector: &str, cx: &mut TestAppContext| {
-        settle_tasks(&notebook, cx);
+        wait_until(cx, "rows as their page has them", |cx| {
+            settle_tasks(&notebook, cx);
+            let tasks = list(&notebook, cx);
+            let page = stored(&notebook, "w");
+            cx.read(|cx| {
+                let rows = tasks.read(cx).rows();
+                rows.iter()
+                    .all(|row| page.lines().any(|line| line.ends_with(&row.raw)))
+            })
+        });
         super::tags_tests::click_at(&notebook, selector.to_owned(), cx);
     };
     click("quire-task-tomorrow-1", cx);
@@ -941,4 +965,147 @@ fn wait_notice(notebook: &Notebook, expected: &str, cx: &mut TestAppContext) {
     wait_until(cx, "the notice", |cx| {
         message(notebook, cx).0.as_deref() == Some(expected)
     });
+}
+
+/// A row's menus belong to the task they were opened on. They named a row, so a task that sorted
+/// above it meanwhile, here from another page's save, moved the choice to the wrong task.
+#[gpui::test]
+fn a_rows_menus_keep_their_task_when_the_list_sorts_anew(cx: &mut TestAppContext) {
+    let before = "- [ ] Plan #next\n- [ ] Call #next\n";
+    for (menu, choice, after) in [
+        (
+            "quire-task-dates-1",
+            "MENU_ITEM-Tomorrow · Oct 31",
+            "- [ ] Plan #next\n- [ ] Call #next 📅 [[2026-10-31]]\n",
+        ),
+        (
+            "quire-task-state-1",
+            "MENU_ITEM-Waiting",
+            "- [ ] Plan #next\n- [ ] Call #waiting\n",
+        ),
+    ] {
+        let pages = [("n", "New.md", "- nothing\n"), ("w", "Work.md", before)];
+        let notebook = open_notebook(&pages, "w", cx);
+        show_tasks(&notebook, cx);
+        choose(&notebook, TaskView::Next, cx);
+        wait_rows(&notebook, &["Plan", "Call"], cx);
+        super::tags_tests::click_at(&notebook, menu.into(), cx);
+        let store = NotebookStore::open(&notebook.path, "nb", "local").unwrap();
+        save(&store, "n", "New.md", "- [ ] New #next 📅 [[2026-10-30]]\n");
+        wait_rows(&notebook, &["New", "Plan", "Call"], cx);
+        super::tags_tests::click_at(&notebook, choice.into(), cx);
+        wait_until(cx, "the choice", |_| stored(&notebook, "w") != before);
+        assert_eq!(stored(&notebook, "w"), after, "{menu}");
+    }
+}
+
+/// A selection stays on its task when the page changes above it. Without a block ID a task was known
+/// by its offset, so a new task written where the chosen one had been was selected in its place.
+#[gpui::test]
+fn a_selection_stays_on_its_task_when_text_above_changes(cx: &mut TestAppContext) {
+    let notebook = open_notebook(
+        &[
+            ("o", "Other.md", "- x\n"),
+            ("w", "Work.md", "- [ ] Plan #next\n"),
+        ],
+        "o",
+        cx,
+    );
+    show_tasks(&notebook, cx);
+    choose(&notebook, TaskView::Next, cx);
+    wait_rows(&notebook, &["Plan"], cx);
+    keys(&notebook, "space", cx);
+    assert_eq!(selected(&notebook, cx), 1);
+    let store = NotebookStore::open(&notebook.path, "nb", "local").unwrap();
+    save(
+        &store,
+        "w",
+        "Work.md",
+        "- [ ] Call #next\n- [ ] Plan #next\n",
+    );
+    wait_rows(&notebook, &["Call", "Plan"], cx);
+    assert_eq!(selected(&notebook, cx), 1);
+    keys(&notebook, "3", cx);
+    wait_stored(
+        &notebook,
+        "w",
+        "- [ ] Call #next\n- [ ] Plan #waiting\n",
+        cx,
+    );
+}
+
+/// Two quick commands both reach their pages. The second cancelled the first's write.
+#[gpui::test]
+fn a_second_task_command_does_not_cancel_the_first(cx: &mut TestAppContext) {
+    let pages = [
+        ("a", "A.md", "- [ ] One #next\n"),
+        ("b", "B.md", "- [ ] Two #next\n"),
+    ];
+    let notebook = open_notebook(&pages, "a", cx);
+    show_tasks(&notebook, cx);
+    choose(&notebook, TaskView::Next, cx);
+    wait_rows(&notebook, &["One", "Two"], cx);
+    let tasks = list(&notebook, cx);
+    tasks.update(cx, |tasks, cx| {
+        tasks.toggle(0, cx);
+        tasks.toggle(1, cx);
+    });
+    for page in ["a", "b"] {
+        wait_until(cx, "the finished task", |_| {
+            stored(&notebook, page).starts_with("- [x] ")
+        });
+    }
+}
+
+/// The page the first captured task makes shows in the window's page list, though no view asked for
+/// that page.
+#[gpui::test]
+fn the_page_a_capture_makes_joins_the_page_list(cx: &mut TestAppContext) {
+    let notebook = open_notebook(&[("a", "Alpha.md", "- start\n")], "a", cx);
+    set_clock(&notebook, cx);
+    cx.simulate_keystrokes(notebook.window.into(), &key("shift-t"));
+    set_clock(&notebook, cx);
+    settle_tasks(&notebook, cx);
+    let tasks = list(&notebook, cx);
+    cx.simulate_input(notebook.window.into(), "Call Jane");
+    cx.update_window(notebook.window.into(), |_, window, cx| {
+        tasks.update(cx, |tasks, cx| tasks.submit_capture(window, cx))
+    })
+    .unwrap();
+    wait_until(cx, "Inbox in the page list", |cx| {
+        read(&notebook, cx, |view, _| {
+            let mut pages = view.nav.pages.iter();
+            pages.any(|listed| listed.page.path == "Inbox.md")
+        })
+    });
+}
+
+/// Text typed while a capture is being written belongs to the next task. It was wiped when the
+/// write ended, or joined to the task before.
+#[gpui::test]
+fn a_task_typed_during_a_capture_is_kept(cx: &mut TestAppContext) {
+    let notebook = open_notebook(&[("i", "Inbox.md", "- start\n")], "i", cx);
+    set_clock(&notebook, cx);
+    cx.simulate_keystrokes(notebook.window.into(), &key("shift-t"));
+    set_clock(&notebook, cx);
+    settle_tasks(&notebook, cx);
+    let tasks = list(&notebook, cx);
+    let draft = |cx: &mut TestAppContext| cx.read(|cx| tasks.read(cx).capture.read(cx).text(cx));
+    let window = notebook.window.into();
+    cx.simulate_input(window, "Call Jane");
+    cx.update_window(window, |_, window, cx| {
+        tasks.update(cx, |tasks, cx| {
+            tasks.submit_capture(window, cx);
+            tasks
+                .capture
+                .update(cx, |field, cx| field.insert("Book room", window, cx));
+        })
+    })
+    .unwrap();
+    wait_until(cx, "the first task", |_| {
+        stored(&notebook, "i").contains("Call Jane")
+    });
+    settle_tasks(&notebook, cx);
+    assert_eq!(draft(cx), "Book room");
+    assert!(!stored(&notebook, "i").contains("Book room"));
 }

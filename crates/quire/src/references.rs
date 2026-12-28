@@ -4,6 +4,7 @@
 //! `Ctrl-W d`) opens it beside, and Find All References (Alt-Shift-F12, Vim `g A`) opens the
 //! named page's linked references. Write views also follow a rendered link on click.
 
+use crate::editor_actions::on_action;
 use crate::notebook_session::OpenPage;
 use editor::Editor;
 use gpui::{App, Context, Entity, KeyBinding, Subscription, Window};
@@ -208,38 +209,37 @@ pub fn install(
 
 pub fn init(cx: &mut App) {
     cx.observe_new(|editor: &mut Editor, _, cx| {
-        let handle = cx.entity().downgrade();
-        let follow = move |beside: bool, backlinks: bool| {
-            let handle = handle.clone();
-            move |window: &mut Window, cx: &mut App| {
-                let handled = handle.upgrade().is_some_and(|editor| {
-                    editor.update(cx, |editor, cx| {
-                        follow_at_caret(editor, beside, backlinks, window, cx)
-                    })
-                });
-                if !handled {
-                    cx.propagate();
-                }
+        let follow = |beside: bool, backlinks: bool| {
+            move |editor: &Entity<Editor>, window: &mut Window, cx: &mut App| {
+                editor.update(cx, |editor, cx| {
+                    follow_at_caret(editor, beside, backlinks, window, cx)
+                })
             }
         };
-        let open = follow(false, false);
-        editor
-            .register_action(move |_: &editor::actions::GoToDefinition, window, cx| {
-                open(window, cx)
-            })
-            .detach();
-        let beside = follow(true, false);
-        editor
-            .register_action(
-                move |_: &editor::actions::GoToDefinitionSplit, window, cx| beside(window, cx),
-            )
-            .detach();
-        let backlinks = follow(false, true);
-        editor
-            .register_action(move |_: &editor::actions::FindAllReferences, window, cx| {
-                backlinks(window, cx)
-            })
-            .detach();
+        let (open, beside, backlinks) = (
+            follow(false, false),
+            follow(true, false),
+            follow(false, true),
+        );
+        on_action(
+            editor,
+            cx,
+            move |editor, _: &editor::actions::GoToDefinition, window, cx| open(editor, window, cx),
+        );
+        on_action(
+            editor,
+            cx,
+            move |editor, _: &editor::actions::GoToDefinitionSplit, window, cx| {
+                beside(editor, window, cx)
+            },
+        );
+        on_action(
+            editor,
+            cx,
+            move |editor, _: &editor::actions::FindAllReferences, window, cx| {
+                backlinks(editor, window, cx)
+            },
+        );
     })
     .detach();
     const CONTEXT: &str = "Editor && !QuireControl";

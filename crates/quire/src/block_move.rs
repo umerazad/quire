@@ -52,18 +52,13 @@ pub fn take_request(cx: &mut App) -> Option<Request> {
 /// passes the action on to the window, which asks for the destination.
 pub fn init(cx: &mut App) {
     cx.observe_new(|editor: &mut Editor, _, cx| {
-        let handle = cx.entity().downgrade();
-        editor
-            .register_action(move |_: &MoveBlockToPage, _, cx| {
-                if let Some(editor) = handle.upgrade() {
-                    match editor.update(cx, request) {
-                        Ok(request) => cx.set_global(Pending(Some(request))),
-                        Err(message) => crate::outline::show_notice(message, cx),
-                    }
-                }
-                cx.propagate();
-            })
-            .detach();
+        crate::editor_actions::on_action(editor, cx, |editor, _: &MoveBlockToPage, _, cx| {
+            match editor.update(cx, request) {
+                Ok(request) => cx.set_global(Pending(Some(request))),
+                Err(message) => crate::outline::show_notice(message, cx),
+            }
+            false
+        });
     })
     .detach();
 }

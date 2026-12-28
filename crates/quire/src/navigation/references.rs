@@ -73,7 +73,7 @@ impl EventEmitter<ReferencesEvent> for ReferencesView {}
 
 impl Focusable for ReferencesView {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        if self.results.value.total > 1 {
+        if self.results.value.total > 1 && !self.collapsed {
             self.filter.focus_handle(cx)
         } else {
             self.focus.clone()
@@ -361,12 +361,13 @@ impl ReferencesView {
 }
 
 impl Render for ReferencesView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let results = &self.results.value;
         let (total, shown, dated) = (results.total, results.shown.len(), results.dated);
         let text = self.text(cx);
         let parsed = self.parsed(cx);
-        let filtering = total > 1 || !text.is_empty();
+        let filtering =
+            total > 1 || !text.is_empty() || self.filter.focus_handle(cx).is_focused(window);
         let facets: Vec<_> = results
             .facets
             .clone()
@@ -391,8 +392,11 @@ impl Render for ReferencesView {
                 } else {
                     "Hide linked references"
                 }))
-                .on_click(cx.listener(|this, _, _, cx| {
+                .on_click(cx.listener(|this, _, window, cx| {
                     this.collapsed = !this.collapsed;
+                    if this.filter.focus_handle(cx).is_focused(window) {
+                        window.focus(&this.focus, cx);
+                    }
                     cx.notify();
                 })),
             )
@@ -447,7 +451,9 @@ impl Render for ReferencesView {
                     }
                 }))
                 .on_action(cx.listener(|this, _: &super::FocusRowFilter, window, cx| {
-                    window.focus(&this.filter.focus_handle(cx), cx)
+                    this.collapsed = false;
+                    window.focus(&this.filter.focus_handle(cx), cx);
+                    cx.notify();
                 }))
                 .on_action(cx.listener(|this, _: &menu::SelectParent, _, cx| {
                     this.set_group_collapsed(true, cx)

@@ -4,7 +4,7 @@
 use super::file_tests::summary;
 use super::move_tests::select_file;
 use super::tests::{Notebook, draw, open_notebook, read, wait_until};
-use gpui::{Modifiers, MouseButton, TestAppContext, point, px};
+use gpui::{AppContext as _, Modifiers, MouseButton, TestAppContext, point, px};
 use quire_core::workspace::{BrowserView, Destination};
 
 const PAGES: [(&str, &str, &str); 4] = [
@@ -36,7 +36,8 @@ pub(super) fn choose(notebook: &Notebook, label: &str, cx: &mut TestAppContext) 
         .position(|item| item.trim_start_matches("[x] ").trim_start_matches("[ ] ") == label)
         .unwrap_or_else(|| panic!("{label} is not an enabled item of {items:?}"));
     draw(notebook, cx);
-    for _ in 0..=at {
+    cx.dispatch_action(notebook.window.into(), menu::SelectFirst);
+    for _ in 0..at {
         cx.simulate_keystrokes(notebook.window.into(), "down");
     }
     cx.simulate_keystrokes(notebook.window.into(), "enter");
@@ -426,4 +427,43 @@ fn recent_and_favorite_menus_act_on_their_page(cx: &mut TestAppContext) {
     open(super::menu_views::Sidebar::Recent, cx);
     choose(&notebook, "Delete page…", cx);
     assert_eq!(summary(&notebook, cx).0, "Delete Old?");
+}
+
+/// Focus goes back to where it was before the first of two menus opened over each other. The second
+/// took the first one, already gone, for the place to return to, which left no focus at all.
+#[gpui::test]
+fn a_menu_opened_over_a_menu_gives_focus_back(cx: &mut TestAppContext) {
+    let notebook = open_notebook(&PAGES, "k", cx);
+    wait_until(cx, "the page editor", |cx| {
+        read(&notebook, cx, |view, _| view.editor.is_some())
+    });
+    let deploy = |cx: &mut TestAppContext| {
+        notebook
+            .window
+            .update(cx, |view, window, cx| {
+                let at = point(px(10.), px(10.));
+                view.deploy_sidebar_menu(
+                    "o".into(),
+                    super::menu_views::Sidebar::Recent,
+                    at,
+                    window,
+                    cx,
+                )
+            })
+            .unwrap();
+        draw(&notebook, cx);
+    };
+    let focused = |cx: &mut TestAppContext| {
+        cx.update_window(notebook.window.into(), |_, window, cx| window.focused(cx))
+            .unwrap()
+    };
+    let before = focused(cx);
+    assert!(before.is_some());
+    deploy(cx);
+    deploy(cx);
+    cx.simulate_keystrokes(notebook.window.into(), "escape");
+    cx.run_until_parked();
+    draw(&notebook, cx);
+    assert_eq!(menu(&notebook, cx), None);
+    assert_eq!(focused(cx), before);
 }

@@ -92,6 +92,10 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(5);
 
 /// Claims the data folder's socket for this launch, or hands the launch to the Quire holding it,
 /// retrying `attempts` times `delay` apart while that Quire is quitting.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "runs before the app and its executor exist, between bounded attempts"
+)]
 pub fn claim(socket: &Path, launch: &Launch, attempts: u32, delay: Duration) -> io::Result<Claim> {
     for _ in 0..attempts {
         match UnixStream::connect(socket) {

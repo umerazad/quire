@@ -73,12 +73,9 @@ impl StoredWindow {
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) {
-        cx.subscribe_in(&dialog, window, |this, _, _: &DismissEvent, window, cx| {
-            this.nav.dialog = None;
-            this.focus_active(window, cx);
-            cx.notify();
-        })
-        .detach();
+        self.on_closed(&dialog, None, |nav| nav.dialog = None, window, cx);
+        let frame = dialog.read(cx).frame().clone();
+        self.close_when_left(&dialog, &frame, FileDialog::cancel, window, cx);
         cx.subscribe_in(
             &dialog,
             window,

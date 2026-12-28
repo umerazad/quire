@@ -11,6 +11,7 @@ use crate::navigation::{
     tasks::{DuePush, PushDueNextWeek, PushDueTomorrow, state_label},
 };
 use crate::task_edit::{TaskChange, TaskRef};
+use crate::write_queue::WriteQueue;
 use editor::{
     Addon, Editor, FoldPlaceholder,
     display_map::{BlockPlacement, BlockProperties, BlockStyle, CustomBlockId, RenderBlock},
@@ -226,46 +227,37 @@ pub(crate) fn headers(
     lists
         .shown
         .iter()
-        .enumerate()
-        .map(|(ordinal, shown)| {
+        .map(|shown| {
             let label = shown.label.clone();
             let host = host.clone();
-            let placeholder = FoldPlaceholder {
-                collapsed_text: Some("☰".into()),
-                constrain_width: false,
-                merge_adjacent: false,
-                type_tag: Some(type_tag),
-                render: Arc::new(move |_, range, cx| {
-                    use theme::ActiveTheme;
-                    let colors = cx.theme().colors();
-                    let host = host.clone();
-                    crate::editor_projection::inline_control(
-                        ("quire-task-list-header", ordinal),
-                        host.clone(),
-                    )
-                    .debug_selector(|| "quire-task-list-header".into())
-                    .role(gpui::Role::Button)
-                    .aria_label(label.clone())
-                    .cursor_pointer()
-                    .text_color(colors.text_muted)
-                    .child(label.clone())
-                    .on_click(move |_, window, cx| {
-                        cx.stop_propagation();
-                        let start = range.start;
-                        host.update(cx, |editor, cx| {
-                            window.focus(&gpui::Focusable::focus_handle(editor, cx), cx);
-                            editor.change_selections(
-                                Default::default(),
-                                window,
-                                cx,
-                                |selections| selections.select_anchor_ranges([start..start]),
-                            );
-                        })
-                        .ok();
+            let placeholder = crate::placeholder::glyph(type_tag, '☰', move |range, cx| {
+                use theme::ActiveTheme;
+                let colors = cx.theme().colors();
+                let host = host.clone();
+                crate::editor_projection::inline_control(
+                    "quire-task-list-header",
+                    &range.start,
+                    host.clone(),
+                )
+                .debug_selector(|| "quire-task-list-header".into())
+                .role(gpui::Role::Button)
+                .aria_label(label.clone())
+                .cursor_pointer()
+                .text_color(colors.text_muted)
+                .child(label.clone())
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    let start = range.start;
+                    host.update(cx, |editor, cx| {
+                        window.focus(&gpui::Focusable::focus_handle(editor, cx), cx);
+                        editor.change_selections(Default::default(), window, cx, |selections| {
+                            selections.select_anchor_ranges([start..start])
+                        });
                     })
-                    .into_any_element()
-                }),
-            };
+                    .ok();
+                })
+                .into_any_element()
+            });
             (shown.spot.clone(), placeholder)
         })
         .collect()
@@ -296,7 +288,7 @@ pub(crate) struct TaskListView {
     extra: usize,
     list: Live<Option<TaskList>>,
     notice: Option<SharedString>,
-    work: Option<gpui::Task<()>>,
+    work: WriteQueue,
     rich: crate::rich_text::RichCache,
     focus: FocusHandle,
     /// The row the keys act on while the list has focus.
@@ -323,18 +315,17 @@ pub(crate) const DATE_CONTEXT: &str = "QuireTaskQueryDate";
 /// few editing keys a date needs.
 pub(crate) fn init(cx: &mut App) {
     cx.observe_new(|editor: &mut Editor, _, cx| {
-        let handle = cx.entity().downgrade();
-        editor
-            .register_action(move |_: &crate::tasks::ToggleTask, window, cx| {
-                let list = handle
-                    .upgrade()
-                    .and_then(|editor| list_at_caret(editor.read(cx), cx));
-                match list {
-                    Some(view) => view.update(cx, |view, cx| view.enter(window, cx)),
-                    None => cx.propagate(),
-                }
-            })
-            .detach();
+        crate::editor_actions::on_action(
+            editor,
+            cx,
+            |editor, _: &crate::tasks::ToggleTask, window, cx| {
+                let list = list_at_caret(editor.read(cx), cx);
+                list.is_some_and(|view| {
+                    view.update(cx, |view, cx| view.enter(window, cx));
+                    true
+                })
+            },
+        );
     })
     .detach();
     let [tick, cycle, all] = if cfg!(target_os = "macos") {
@@ -406,7 +397,7 @@ impl TaskListView {
             extra: 0,
             list: Live::default(),
             notice: None,
-            work: None,
+            work: WriteQueue::default(),
             rich: Default::default(),
         }
     }
@@ -572,30 +563,28 @@ impl TaskListView {
     /// Writes a change to a listed task's page through the multi-page writes the Tasks browser
     /// uses, then lists the tasks again.
     fn write(&mut self, task: TaskRef, change: TaskChange, cx: &mut Context<Self>) {
-        let writers = self
+        let notebook = self
             .editor
             .upgrade()
             .and_then(|editor| crate::references::host(editor.read(cx)))
-            .and_then(|host| host.read(cx).notebook().writers(cx));
-        let Some((open, storage)) = writers else {
-            self.notice = Some(NO_INDEX.into());
-            cx.notify();
-            return;
-        };
-        let work = crate::task_edit::update(vec![task], change, open, storage, cx);
-        self.work = Some(cx.spawn(async move |this, cx| {
-            let result = work.await;
-            this.update(cx, |this, cx| {
-                this.work = None;
+            .map(|host| host.read(cx).notebook().clone());
+        WriteQueue::run(
+            self,
+            |this| &mut this.work,
+            move |cx| match notebook.and_then(|notebook| notebook.writers(cx)) {
+                Some((open, storage)) => {
+                    crate::task_edit::update(vec![task], change, open, storage, cx)
+                }
+                None => gpui::Task::ready(Err(NO_INDEX.into())),
+            },
+            |this, result, cx| {
                 if let Err(error) = result {
                     this.notice = Some(error.into());
                 }
                 this.query(cx);
-                cx.notify();
-            })
-            .ok();
-        }));
-        cx.notify();
+            },
+            cx,
+        );
     }
 
     /// The rows the keys move between: tasks, page group labels, and Show more.
@@ -663,15 +652,30 @@ impl TaskListView {
         }
     }
 
-    /// Opens the due date field of the task at row `index`.
-    fn edit_due(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Row::Task(task)) = self.rows().get(index).cloned() else {
-            return;
-        };
+    /// Highlights `task` where the list has it now, and returns it as the list has it.
+    fn highlight(&mut self, task: &TaskItem) -> Option<TaskItem> {
+        let listed = self.rows();
+        let (rows, tasks): (Vec<usize>, Vec<&TaskItem>) = listed
+            .iter()
+            .enumerate()
+            .filter_map(|(row, listed)| match listed {
+                Row::Task(task) => Some((row, task.as_ref())),
+                _ => None,
+            })
+            .unzip();
+        let at = crate::task_edit::position_now(task, tasks.iter().copied())?;
+        let (row, task) = (rows[at], tasks[at].clone());
+        self.highlighted = row;
+        Some(task)
+    }
+
+    /// Opens the due date field of `task`.
+    fn edit_due(&mut self, task: &TaskItem, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.highlight(task);
+        let task = shown.as_ref().unwrap_or(task);
         let field = crate::navigation::tasks::field_editor(task.due.as_deref(), window, cx);
         window.focus(&field.focus_handle(cx), cx);
-        self.highlighted = index;
-        self.date = Some((TaskRef::from(task.as_ref()), field));
+        self.date = Some((TaskRef::from(task), field));
         cx.notify();
     }
 
@@ -695,16 +699,14 @@ impl TaskListView {
         cx.notify();
     }
 
-    /// Gives the task at row `index` the due date `date`, or with None clears it, through the
+    /// Gives `task` the due date `date`, or with None clears it, through the
     /// page writes, as the row's calendar menu and push buttons do.
-    fn set_due(&mut self, index: usize, date: Option<String>, cx: &mut Context<Self>) {
-        let Some(Row::Task(task)) = self.rows().get(index).cloned() else {
-            return;
-        };
-        self.highlighted = index;
+    fn set_due(&mut self, task: &TaskItem, date: Option<String>, cx: &mut Context<Self>) {
+        let shown = self.highlight(task);
+        let task = shown.as_ref().unwrap_or(task);
         self.notice = None;
         self.write(
-            TaskRef::from(task.as_ref()),
+            TaskRef::from(task),
             TaskChange::Date(DateField::Due, date),
             cx,
         );
@@ -713,9 +715,10 @@ impl TaskListView {
     /// Makes the highlighted task due on `push`'s date.
     fn push_due(&mut self, push: DuePush, cx: &mut Context<Self>) {
         let date = push.date(self.today.as_deref().unwrap_or_default());
-        if date.is_some() {
-            let index = self.highlighted;
-            self.set_due(index, date, cx);
+        if date.is_some()
+            && let Some(task) = self.highlighted_task()
+        {
+            self.set_due(&task, date, cx);
         }
     }
 
@@ -819,6 +822,7 @@ impl TaskListView {
                         .into_any_element()
                 }
                 None => {
+                    let picked = task.clone();
                     div()
                         .debug_selector(move || format!("quire-task-list-due-{index}"))
                         .child(
@@ -832,7 +836,7 @@ impl TaskListView {
                                 "Type a due date · D when the list has focus",
                             ))
                             .on_click(cx.listener(
-                                move |this, _, window, cx| this.edit_due(index, window, cx),
+                                move |this, _, window, cx| this.edit_due(&picked, window, cx),
                             )),
                         )
                         .into_any_element()
@@ -894,8 +898,9 @@ impl Render for TaskListView {
                 )
                 .on_action(cx.listener(
                     |this, _: &crate::navigation::tasks::EditDueDate, window, cx| {
-                        let index = this.highlighted;
-                        this.edit_due(index, window, cx)
+                        if let Some(task) = this.highlighted_task() {
+                            this.edit_due(&task, window, cx)
+                        }
                     },
                 ))
                 .on_action(cx.listener(|this, _: &PushDueTomorrow, _, cx| {
@@ -982,6 +987,20 @@ pub(crate) fn header_labels(editor: &Editor) -> Vec<String> {
 
 /// The lines each list in this view shows, as plain text, in page order.
 #[cfg(test)]
+pub(crate) fn sources(editor: &Editor, cx: &App) -> Vec<String> {
+    let lists = editor.addon::<TaskLists>().map(|lists| &lists.shown);
+    lists
+        .into_iter()
+        .flatten()
+        .flat_map(|shown| shown.view.read(cx).rows())
+        .filter_map(|row| match row {
+            Row::Task(task) => Some(task.raw),
+            _ => None,
+        })
+        .collect()
+}
+
+#[cfg(test)]
 pub(crate) fn lines(editor: &Editor, cx: &App) -> Vec<Vec<String>> {
     editor
         .addon::<TaskLists>()
@@ -1028,7 +1047,7 @@ pub(crate) fn settled(editor: &Editor, cx: &App) -> bool {
     editor.addon::<TaskLists>().is_none_or(|lists| {
         lists.shown.iter().all(|shown| {
             let view = shown.view.read(cx);
-            view.list.settled() && view.work.is_none()
+            view.list.settled() && !view.work.is_busy()
         })
     })
 }

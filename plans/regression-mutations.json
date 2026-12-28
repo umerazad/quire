@@ -1,0 +1,293 @@
+[
+  {
+    "commit": "c3b6f40dd963",
+    "what": "rows retired early",
+    "edits": [
+      {
+        "file": "crates/quire_store/src/index.rs",
+        "from": "WHERE revision=? AND (analyzed=0 OR deleted=1) RETURNING 1",
+        "to": "WHERE revision=? RETURNING 1"
+      }
+    ]
+  },
+  {
+    "commit": "144b86bd4e7a",
+    "what": "per-name resolve",
+    "edits": [
+      {
+        "file": "crates/quire_store/src/index/tasks.rs",
+        "from": "        let resolve = self.page_resolver()?;\n",
+        "to": "        let resolve = |name: &str| self.resolve_page(name);\n"
+      }
+    ]
+  },
+  {
+    "commit": "5559627cec8a",
+    "what": "unsaved text not searched",
+    "edits": [
+      {
+        "file": "crates/quire_store/src/index/overlay.rs",
+        "from": "INSERT INTO temp.overlay_search(revision,title,text,block_id) VALUES (?,?,?,?)",
+        "to": "INSERT INTO temp.overlay_search(revision,title,text,block_id) SELECT ?,?,?,? WHERE 0"
+      }
+    ]
+  },
+  {
+    "commit": "6d6c45a49dd8",
+    "what": "caret refolds page",
+    "edits": [
+      {
+        "file": "crates/quire/src/editor_projection.rs",
+        "from": "        Some(mut layout) if mode != Refold::All => layout.follow(",
+        "to": "        Some(mut layout) if mode != Refold::All && false => layout.follow("
+      }
+    ]
+  },
+  {
+    "commit": "7efe29d7794d",
+    "what": "copied ids kept",
+    "edits": [
+      {
+        "file": "crates/quire/src/outline.rs",
+        "from": "        fresh_ids::follow(editor, buffer, &inserted, into, cx);\n",
+        "to": "        let _ = (&inserted, fresh_ids::follow);\n"
+      }
+    ]
+  },
+  {
+    "commit": "531fafca04b6",
+    "what": "empty item in list",
+    "edits": [
+      {
+        "file": "vendor/quire-markdown/tree-sitter-markdown/src/scanner.c",
+        "from": "        if (minus_count == 1 && line_end) {\n            extra_indentation = 1;\n            dont_interrupt = !in_list(s, false);",
+        "to": "        if (minus_count == 1 && line_end) {\n            extra_indentation = 1;\n            dont_interrupt = true;"
+      }
+    ]
+  },
+  {
+    "commit": "48cc58115a6c",
+    "what": "init twice",
+    "edits": [
+      {
+        "file": "crates/quire/src/editor_host.rs",
+        "from": "if cx.has_global::<Initialized>() {",
+        "to": "if cx.has_global::<Initialized>() && false {"
+      }
+    ]
+  },
+  {
+    "commit": "47c3eea74941",
+    "what": "insert keys leave dialogs",
+    "edits": [
+      {
+        "file": "crates/quire/src/editor_host/stored/insert_anywhere.rs",
+        "from": "const FIELDS: [&str; 5] = [\n    \"Editor\",\n    crate::navigation::MENU_CONTEXT,\n    crate::navigation::file_dialog::DIALOG_CONTEXT,\n    crate::navigation::page_history::HISTORY_CONTEXT,\n    crate::preferences::view::CONTEXT,\n];",
+        "to": "const FIELDS: [&str; 2] = [\n    \"Editor\",\n    crate::navigation::MENU_CONTEXT,\n];"
+      }
+    ]
+  },
+  {
+    "commit": "aea3055719f1",
+    "what": "load steals focus",
+    "edits": [
+      {
+        "file": "crates/quire/src/editor_host/stored.rs",
+        "from": "                .is_none_or(|focused| focused == self.nav.loading_focus)\n",
+        "to": "                .is_none_or(|focused| focused == self.nav.loading_focus || self.nav.palette.is_none())\n"
+      }
+    ]
+  },
+  {
+    "commit": "edaa1d0f7b43",
+    "what": "caret in a tall embed not revealed",
+    "edits": [
+      {
+        "file": "crates/quire/src/embeds.rs",
+        "from": "    if !nested.focus_handle(cx).is_focused(window) {\n        return;\n    }\n    let row = nested.update",
+        "to": "    if !nested.focus_handle(cx).is_focused(window) || true {\n        return;\n    }\n    let row = nested.update"
+      }
+    ]
+  },
+  {
+    "commit": "9648384d3f58",
+    "what": "folds of zooms and embeds not saved",
+    "edits": [
+      {
+        "file": "crates/quire/src/outline/folds.rs",
+        "from": "fn persisted(editor: &Editor, cx: &App) -> Option<(Rc<FoldStore>, String)> {\n",
+        "to": "fn persisted(editor: &Editor, cx: &App) -> Option<(Rc<FoldStore>, String)> {\n    editor.buffer().read(cx).as_singleton()?;\n"
+      }
+    ]
+  },
+  {
+    "commit": "5a450f13357e",
+    "what": "other views not told of folds",
+    "edits": [
+      {
+        "file": "crates/quire/src/outline/fold_store.rs",
+        "from": "        if !others.is_empty() {",
+        "to": "        if !others.is_empty() && false {"
+      }
+    ]
+  },
+  {
+    "commit": "2dcdd2d94205",
+    "what": "cut blocks lose their IDs",
+    "edits": [
+      {
+        "file": "crates/quire/src/outline.rs",
+        "from": "        clipboard::record(editor, cx);\n",
+        "to": "        let _ = clipboard::record;\n"
+      }
+    ]
+  },
+  {
+    "commit": "2b2380b6f715",
+    "what": "create ignores a live path",
+    "edits": [
+      {
+        "file": "crates/quire_store/src/notebook/revision.rs",
+        "from": "            if self.page_at(&edit.path)?.is_some() {",
+        "to": "            if self.page_at(&edit.path)?.is_some() && false {"
+      }
+    ]
+  },
+  {
+    "commit": "4333f393a0b7",
+    "what": "create checks only the index",
+    "edits": [
+      {
+        "file": "crates/quire/src/navigation/mod.rs",
+        "from": "        CheckedSaves::HeadsChanged { .. } | CheckedSaves::Appeared { .. } => Err(exists()),",
+        "to": "        CheckedSaves::HeadsChanged { .. } | CheckedSaves::Appeared { .. } => Ok(page),"
+      }
+    ]
+  },
+  {
+    "commit": "f87985e3212f",
+    "what": "files tree rebuilt each frame",
+    "edits": [
+      {
+        "file": "crates/quire/src/editor_host/stored/chrome.rs",
+        "from": "            && built.expanded == *expanded",
+        "to": "            && built.expanded == *expanded && false"
+      }
+    ]
+  },
+  {
+    "commit": "037ceda32a3a",
+    "what": "embed excerpt rebuilt",
+    "edits": [
+      {
+        "file": "crates/quire/src/semantic_excerpt.rs",
+        "from": "        if state == self.state && self.shows(&ranges, &snapshot, cx) {",
+        "to": "        if state == self.state && self.shows(&ranges, &snapshot, cx) && false {"
+      }
+    ]
+  },
+  {
+    "commit": "deee2858b68f",
+    "what": "a commit per page",
+    "edits": [
+      {
+        "file": "crates/quire_store/src/index.rs",
+        "from": "    pub fn put_many(&self, analyses: &[(&str, &PageIndex)]) -> Result<Vec<bool>> {\n",
+        "to": "    pub fn put_many(&self, analyses: &[(&str, &PageIndex)]) -> Result<Vec<bool>> {\n        if analyses.len() > 1 { return analyses.iter().map(|one| Ok(self.put_many(&[*one])?[0])).collect(); }\n"
+      }
+    ]
+  },
+  {
+    "commit": "01aae79ecb04",
+    "what": "a search statement per page",
+    "edits": [
+      {
+        "file": "crates/quire_store/src/index.rs",
+        "from": "            self.insert_search_rows(fresh.iter().copied())?;",
+        "to": "            for one in &fresh { self.insert_search_rows(std::iter::once(*one))?; }"
+      }
+    ]
+  },
+  {
+    "commit": "db37fcbfdc60",
+    "what": "not sealed on close",
+    "edits": [
+      {
+        "file": "crates/quire_store/src/index.rs",
+        "from": "    fn drop(&mut self) {\n        self.seal().ok();",
+        "to": "    fn drop(&mut self) {"
+      }
+    ]
+  },
+  {
+    "commit": "afd2f1173f9e",
+    "what": "always scanned on open",
+    "edits": [
+      {
+        "file": "crates/quire_store/src/index/schema.rs",
+        "from": "    if !sealed {\n        let check",
+        "to": "    if true || !sealed {\n        let check"
+      }
+    ]
+  },
+  {
+    "commit": "6043f5a87f27",
+    "what": "a crash draft is overwritten",
+    "edits": [
+      {
+        "file": "crates/quire_store/src/folder_notebook.rs",
+        "from": ".is_none_or(|stamp| stamp.session != current.stamp.session)",
+        "to": ".is_none_or(|stamp| stamp.session != current.stamp.session) && false"
+      }
+    ]
+  },
+  {
+    "commit": "6043f5a87f27",
+    "what": "reads hide outside edits",
+    "edits": [
+      {
+        "file": "crates/quire_store/src/folder_notebook.rs",
+        "from": "let before = self.reported.borrow().get(path).cloned();",
+        "to": "let before = self.known.borrow().get(path).cloned();"
+      }
+    ]
+  },
+  {
+    "commit": "99785878640f",
+    "what": "a read-only note is replaced",
+    "edits": [
+      {
+        "file": "crates/quire_store/src/folder_notebook.rs",
+        "from": ".is_ok_and(|metadata| metadata.permissions().readonly()),",
+        "to": ".is_ok_and(|metadata| metadata.permissions().readonly() && false),"
+      }
+    ]
+  },
+  {
+    "commit": "6d7901cc1cd5",
+    "what": "only the newest caret counts",
+    "edits": [
+      {
+        "file": "crates/quire/src/tasks.rs",
+        "from": "    if at.is_none() {\n        ranges.extend(",
+        "to": "    if at.is_none() && false {\n        ranges.extend("
+      }
+    ]
+  },
+  {
+    "commit": "81b239ef08ff",
+    "what": "a create already running is started again",
+    "edits": [
+      {
+        "file": "crates/quire/src/editor_host/stored/navigation.rs",
+        "from": "if path.as_deref().is_some_and(|path| self.creating_at(path)) {",
+        "to": "if path.as_deref().is_some_and(|path| self.creating_at(path)) && false {"
+      },
+      {
+        "file": "crates/quire/src/editor_host/stored/daily.rs",
+        "from": "self.creating_at(&path)",
+        "to": "self.creating_at(&path) && false"
+      }
+    ]
+  }
+]

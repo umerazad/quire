@@ -660,6 +660,7 @@ fn diff(before: &BTreeMap<String, String>, after: &BTreeMap<String, String>) -> 
         .collect()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_running_rt_is_refused_before_anything_is_copied() {
     let fixture = fixture();

@@ -7,6 +7,7 @@ use super::*;
 use crate::app_menus::{ShowNotebookFolder, TogglePageDetails, ToggleSidebar};
 use crate::navigation::Jump;
 use crate::page_details::{Heading, PageFacts, PageInfo};
+use crate::quire_assets::QuireIcon;
 use crate::showcase::{CloseShowcase, OpenShowcase, ShowcaseWindow};
 use gpui::{AnyElement, EntityId, SharedString};
 use quire_core::workspace::Destination;
@@ -59,12 +60,12 @@ impl SaveState {
     }
 
     fn icon(self) -> Icon {
-        let (path, color) = match self {
-            Self::Saved => ("icons/quire/save/saved.svg", Color::Success),
-            Self::Pending => ("icons/quire/save/pending.svg", Color::Warning),
-            Self::Failed => ("icons/quire/save/failed.svg", Color::Error),
+        let (icon, color) = match self {
+            Self::Saved => (QuireIcon::Saved, Color::Success),
+            Self::Pending => (QuireIcon::Saving, Color::Warning),
+            Self::Failed => (QuireIcon::SaveFailed, Color::Error),
         };
-        Icon::from_path(path).size(IconSize::Small).color(color)
+        icon.icon().size(IconSize::Small).color(color)
     }
 
     /// What hovering the icon says before the page's own status.
@@ -412,7 +413,7 @@ impl StoredWindow {
     /// Opens README.md beside the pages, as the reference's info pane does, in place of Help.
     pub(super) fn open_showcase(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
         if let Some(showcase) = &self.chrome.showcase {
-            let focus = showcase.read(cx).notebook.read(cx).source.focus_handle(cx);
+            let focus = showcase.read(cx).notebook.read(cx).shown_focus(cx);
             window.focus(&focus, cx);
             return;
         }

@@ -426,6 +426,7 @@ fn matches_tagged_blocks_to_tasks_per_page_quickly(cx: &mut TestAppContext) {
     assert_eq!(tagged["summary"], "Tagged #bulk · 3000 blocks");
     assert_eq!(tagged["blocks"][0]["task"], "inbox");
     assert!(
+        // guardrails: allow(test-deadline) matching each block to every task took minutes; this takes milliseconds
         started.elapsed() < Duration::from_secs(5),
         "took {:?}",
         started.elapsed()

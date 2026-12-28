@@ -253,8 +253,6 @@ fn hovering_a_page_link_previews_the_page_it_names(cx: &mut TestAppContext) {
         .expect("a rendered page link");
     visual.simulate_mouse_move(link.center(), None, gpui::Modifiers::none());
     wait_until(cx, "the page preview", |cx| {
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(100));
         draw(&notebook, cx);
         VisualTestContext::from_window(notebook.window.into(), cx)
             .debug_bounds("quire-page-preview")

@@ -5,7 +5,6 @@
 use super::*;
 use crate::block_move::{MISSING_DESTINATION, MoveBlockToPage};
 use crate::navigation::palette::{PagePalette, PaletteChoice, PaletteMode};
-use gpui::DismissEvent;
 use picker::Picker;
 use quire_core::workspace::Destination;
 
@@ -57,12 +56,7 @@ impl StoredWindow {
         });
         let palette = PagePalette::new(client, PaletteMode::Find, choose);
         let picker = cx.new(|cx| Picker::uniform_list(palette, window, cx).reopenable(false, cx));
-        cx.subscribe_in(&picker, window, |this, _, _: &DismissEvent, window, cx| {
-            this.nav.palette = None;
-            this.focus_active(window, cx);
-            cx.notify();
-        })
-        .detach();
+        self.on_closed(&picker, None, |nav| nav.palette = None, window, cx);
         picker.update(cx, |picker, cx| picker.focus(window, cx));
         self.nav.palette = Some(picker);
         cx.notify();

@@ -67,11 +67,13 @@ pub(crate) mod faults {
     }
 
     /// Arms one fault on this thread; it fires at the next `install` reaching `step`.
+    #[cfg(unix)]
     pub(crate) fn arm(step: Step, crash: bool) {
         ARMED.with(|armed| armed.set(Some((step, crash))));
     }
 
     /// Whether the armed fault has not fired yet.
+    #[cfg(unix)]
     pub(crate) fn pending() -> bool {
         ARMED.with(|armed| armed.get().is_some())
     }

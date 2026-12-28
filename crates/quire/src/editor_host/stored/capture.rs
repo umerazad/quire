@@ -107,6 +107,10 @@ fn wait(
                 "Timed out waiting for {what}. Check the notebook opens in Quire, then retry."
             ));
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the headless capture polls, and looks again after each pause"
+        )]
         std::thread::sleep(Duration::from_millis(2));
     }
 }

@@ -30,19 +30,11 @@ pub(super) fn record(editor: &mut Editor, cx: &mut Context<Editor>) {
 }
 
 fn remember<A: Action>(editor: &mut Editor, cut: bool, cx: &mut Context<Editor>) {
-    let handle = cx.entity().downgrade();
-    editor
-        .register_action(move |_: &A, window, cx| {
-            cx.propagate();
-            let Some(editor) = handle.upgrade() else {
-                return;
-            };
-            if !editor.focus_handle(cx).is_focused(window) {
-                return;
-            }
-            let Some((notebook, path)) = place(editor.read(cx), cx) else {
-                return;
-            };
+    crate::editor_actions::on_action(editor, cx, move |editor, _: &A, window, cx| {
+        if !editor.focus_handle(cx).is_focused(window) {
+            return false;
+        }
+        if let Some((notebook, path)) = place(editor.read(cx), cx) {
             cx.defer(move |cx| {
                 let text = cx.read_from_clipboard().and_then(|item| item.text());
                 cx.set_global(Clipped(text.map(|text| Origin {
@@ -52,8 +44,9 @@ fn remember<A: Action>(editor: &mut Editor, cut: bool, cx: &mut Context<Editor>)
                     cut,
                 })));
             });
-        })
-        .detach();
+        }
+        false
+    });
 }
 
 /// The notebook an editor's page belongs to, and the page's path when the notebook has it open.

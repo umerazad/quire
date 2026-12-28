@@ -709,7 +709,7 @@ impl EditorElement {
         register_action(editor, window, Editor::toggle_read_only);
         register_action(editor, window, Editor::reload_file);
 
-        if !editor.read(cx).read_only(cx) {
+        if !editor.read(cx).read_only(cx) || editor.read(cx).keeps_edit_keys {
             register_action(editor, window, Editor::newline);
             register_action(editor, window, Editor::newline_above);
             register_action(editor, window, Editor::newline_below);

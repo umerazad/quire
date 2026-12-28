@@ -24,7 +24,7 @@ fn open_folder(
     let mut session = NotebookSession::open_folder(root, state.path().into(), None).unwrap();
     let page = cx.update(|cx| session.open_page(page_id_for_path(first), cx));
     let database = state.path().join("folder.sqlite");
-    let window = cx.add_window(|window, cx| {
+    let window = super::tests::show(cx, |window, cx| {
         StoredWindow::new(
             session,
             page.clone(),

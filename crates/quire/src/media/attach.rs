@@ -6,6 +6,7 @@
 //! removes them. The links follow the reference: `![[...]]` for PDFs, `![](<...>)` for
 //! images, and `[name](<...>)` for anything else.
 
+use crate::editor_actions::on_action;
 use crate::notebook_backend::NotebookBackend;
 use editor::Editor;
 use futures::{FutureExt as _, future::LocalBoxFuture};
@@ -31,24 +32,16 @@ actions!(
 
 pub(crate) fn init(cx: &mut App) {
     cx.observe_new(|editor: &mut Editor, _, cx| {
-        let handle = cx.entity().downgrade();
-        editor
-            .register_action({
-                let handle = handle.clone();
-                move |_: &AttachFile, window, cx| {
-                    if !choose(handle.clone(), window, cx) {
-                        cx.propagate();
-                    }
-                }
-            })
-            .detach();
-        editor
-            .register_action(move |_: &editor::actions::Paste, window, cx| {
-                if !paste_image(handle.clone(), window, cx) {
-                    cx.propagate();
-                }
-            })
-            .detach();
+        on_action(editor, cx, |editor, _: &AttachFile, window, cx| {
+            choose(editor.downgrade(), window, cx)
+        });
+        on_action(
+            editor,
+            cx,
+            |editor, _: &editor::actions::Paste, window, cx| {
+                paste_image(editor.downgrade(), window, cx)
+            },
+        );
     })
     .detach();
     cx.bind_keys([KeyBinding::new(

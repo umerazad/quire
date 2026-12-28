@@ -214,36 +214,24 @@ fn icon_element(tone_index: usize, ink: Hsla, font_size: Pixels) -> impl IntoEle
 
 /// The fold in place of a tag's `#` (or `#[[`): the tag's icon, in the pill's left end.
 fn icon_placeholder(tone_index: usize, dark: bool) -> FoldPlaceholder {
-    FoldPlaceholder {
-        collapsed_text: Some("#".into()),
-        constrain_width: false,
-        merge_adjacent: false,
-        type_tag: Some(TypeId::of::<TagIcon>()),
-        render: Arc::new(move |_, _, cx| {
-            let font_size = theme_settings::ThemeSettings::get_global(cx).buffer_font_size(cx);
-            div()
-                .debug_selector(|| "quire-tag-icon".into())
-                .flex_none()
-                .w(icon_width(font_size))
-                .h_full()
-                .flex()
-                .items_center()
-                .pl(ICON_PAD)
-                .child(icon_element(tone_index, ink(tone_index, dark), font_size))
-                .into_any_element()
-        }),
-    }
+    crate::placeholder::glyph(TypeId::of::<TagIcon>(), '#', move |_, cx| {
+        let font_size = theme_settings::ThemeSettings::get_global(cx).buffer_font_size(cx);
+        div()
+            .debug_selector(|| "quire-tag-icon".into())
+            .flex_none()
+            .w(icon_width(font_size))
+            .h_full()
+            .flex()
+            .items_center()
+            .pl(ICON_PAD)
+            .child(icon_element(tone_index, ink(tone_index, dark), font_size))
+            .into_any_element()
+    })
 }
 
 /// The fold over a Roam tag's closing brackets.
 fn hidden_placeholder() -> FoldPlaceholder {
-    FoldPlaceholder {
-        collapsed_text: Some("".into()),
-        constrain_width: false,
-        merge_adjacent: false,
-        type_tag: Some(TypeId::of::<TagIcon>()),
-        render: Arc::new(|_, _, _| div().into_any_element()),
-    }
+    crate::placeholder::hidden(TypeId::of::<TagIcon>())
 }
 
 fn render(

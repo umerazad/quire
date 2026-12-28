@@ -79,6 +79,17 @@ fn block_at<'b>(blocks: &'b [PageBlock<'b>], position: usize) -> Option<&'b Page
     (position <= block.content.1).then_some(block)
 }
 
+/// Adds `stamp` to a block whose own text ends at `end`. Where the block's ID follows at once, as in
+/// `- ^id`, it needs a blank before it to stay an ID.
+fn add_stamp(text: &str, end: usize, stamp: &str) -> Edit {
+    let blank = if !stamp.is_empty() && text[end..].starts_with('^') {
+        " "
+    } else {
+        ""
+    };
+    insert(end, format!("{stamp}{blank}"))
+}
+
 fn insert(at: usize, text: impl Into<String>) -> Edit {
     Edit {
         range: at..at,
@@ -144,7 +155,7 @@ pub fn task_at(
     };
     Ok(TaskEdit {
         selection: Some((map(selection.0), map(selection.1))),
-        edits: vec![insert(from, checkbox), insert(end, stamp)],
+        edits: vec![insert(from, checkbox), add_stamp(text, end, &stamp)],
     })
 }
 
@@ -194,7 +205,7 @@ pub fn tasks_in(
             Some(task) => existing.push(task),
             None => created.extend([
                 insert(block.content.0, "[ ] "),
-                insert(block.content.0 + block.text(text).len(), stamp.as_str()),
+                add_stamp(text, block.content.0 + block.text(text).len(), &stamp),
             ]),
         }
     }

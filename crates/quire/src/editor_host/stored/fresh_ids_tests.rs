@@ -3,6 +3,7 @@ use super::tests::{Notebook, draw, key, open_notebook, read, settle, wait_until}
 use editor::Editor;
 use gpui::{ClipboardItem, Entity, Focusable as _, TestAppContext};
 use multi_buffer::MultiBufferOffset;
+use rand::{Rng as _, rngs::StdRng};
 
 fn text(notebook: &Notebook, cx: &mut TestAppContext) -> String {
     read(notebook, cx, |view, cx| {
@@ -43,6 +44,9 @@ const OTHER: &str = "- Links ((m))\n- End\n";
 const MOVED: &str = "- Moved ^m\n  - see ((m)) and [[Source#^m]]\n";
 
 fn main_editor(notebook: &Notebook, cx: &mut TestAppContext) -> Entity<Editor> {
+    wait_until(cx, "the page's editor", |cx| {
+        read(notebook, cx, |view, _| view.editor.is_some())
+    });
     read(notebook, cx, |view, cx| {
         view.editor.as_ref().unwrap().read(cx).source.clone()
     })
@@ -274,4 +278,88 @@ fn a_vim_delete_put_on_another_open_page_keeps_its_id(cx: &mut TestAppContext) {
         put,
         "the index still naming the source page does not renumber a moved block"
     );
+}
+
+/// Blocks moved between two open pages, by cut and paste or Vim's `dd` and `p`, in any order, keep
+/// every ID exactly once, so no reference breaks or turns ambiguous.
+#[gpui::test(iterations = 3)]
+fn moving_blocks_between_pages_keeps_every_id(cx: &mut TestAppContext, mut rng: StdRng) {
+    let pages = [
+        (
+            "s",
+            "Source.md",
+            "- One ^o1\n- Two ((o1)) ^o2\n- Three ^o3\n- Four ^o4\n",
+        ),
+        (
+            "o",
+            "Other.md",
+            "- Five ((o2)) ^o5\n- Six ^o6\n- Seven ^o7\n- Eight ^o8\n",
+        ),
+    ];
+    let notebook = open_notebook(&pages, "s", cx);
+    let vim = rng.random_bool(0.5);
+    if !vim {
+        set_vim(false, cx);
+    }
+    let main = main_editor(&notebook, cx);
+    notebook
+        .window
+        .update(cx, |view, window, cx| {
+            view.open_page("o".into(), true, window, cx)
+        })
+        .unwrap();
+    wait_until(cx, "the side pane's editor", |cx| {
+        side_editor(&notebook, cx).is_some()
+    });
+    let views = [main, side_editor(&notebook, cx).unwrap()];
+    for view in &views {
+        write_view(&notebook, view, cx);
+    }
+    let ids = |cx: &mut TestAppContext| {
+        let mut ids: Vec<String> = views
+            .iter()
+            .flat_map(|view| {
+                source(view, cx)
+                    .lines()
+                    .filter_map(|line| line.rsplit_once(" ^").map(|(_, id)| id.to_owned()))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        ids.sort();
+        ids
+    };
+    let before = ids(cx);
+    let mut moves = Vec::new();
+    for _ in 0..4 {
+        let from = rng.random_range(0..2);
+        let text = source(&views[from], cx);
+        let lines: Vec<&str> = text.lines().filter(|line| !line.is_empty()).collect();
+        if lines.len() < 2 {
+            continue;
+        }
+        let line = lines[rng.random_range(0..lines.len())];
+        let start = text.find(line).unwrap();
+        let to = &views[rng.random_range(0..2)];
+        if vim {
+            select(&notebook, &views[from], start..start, cx);
+            cx.simulate_keystrokes(notebook.window.into(), "d d");
+            let end = source(to, cx).trim_end().len();
+            select(&notebook, to, end..end, cx);
+            cx.simulate_keystrokes(notebook.window.into(), "p");
+        } else {
+            let word = start + "- ".len();
+            select(&notebook, &views[from], word..word, cx);
+            cx.simulate_keystrokes(notebook.window.into(), "home shift-down");
+            keys(&notebook, "x", cx);
+            // At the start of an item's text, as anywhere else would join the two items' text.
+            let last = source(to, cx).trim_end().rfind("- ").unwrap() + "- ".len();
+            select(&notebook, to, last..last, cx);
+            keys(&notebook, "v", cx);
+        }
+        draw(&notebook, cx);
+        moves.push(line.to_owned());
+        settle(&notebook, cx);
+        let texts: Vec<_> = views.iter().map(|view| source(view, cx)).collect();
+        assert_eq!(ids(cx), before, "after moving {moves:?}: {texts:#?}");
+    }
 }

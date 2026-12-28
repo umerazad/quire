@@ -73,7 +73,7 @@ fn open_prepared(
             .unwrap();
     let page = cx.update(|cx| session.open_page(page_id_for_path(first), cx));
     let database = state.path().join("folder.sqlite");
-    let window = cx.add_window(|window, cx| {
+    let window = super::tests::show(cx, |window, cx| {
         StoredWindow::new(
             session,
             page.clone(),
@@ -1260,6 +1260,7 @@ fn the_hourly_backup_of_a_folder_notebook_waits_for_a_change_such_as_an_external
     use quire_store::backup::{self, Source};
     let opened = open_folder(&[("A.md", "- alpha\n")], "A.md", cx);
     let notebook = &opened.notebook;
+    super::tests::deactivate(notebook.window, cx);
     let backups = read(notebook, cx, |view, _| view.backups.clone());
     let destination = tempfile::tempdir().unwrap();
     backups.update(cx, |backups, cx| {

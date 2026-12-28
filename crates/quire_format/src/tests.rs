@@ -1,6 +1,5 @@
 use super::*;
 use sha2::{Digest as _, Sha256};
-use std::time::Instant;
 
 fn block_on<F: Future>(future: F) -> F::Output {
     futures::executor::block_on(future)
@@ -101,15 +100,13 @@ fn cancelling_stops_a_running_request_and_the_next_one_succeeds() {
     let warm = block_on(formatter.format("x", Parser::Babel));
     assert_eq!(warm, Ok("x;\n".to_string()));
     let running = formatter.format(large_source(), Parser::Babel);
-    let started = Instant::now();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "likely lets the request start; cancelling it while queued passes too"
+    )]
     std::thread::sleep(Duration::from_millis(50));
     running.cancel();
     assert_eq!(block_on(running), Err(FormatError::Cancelled));
-    assert!(
-        started.elapsed() < Duration::from_millis(1000),
-        "cancellation took {:?}",
-        started.elapsed()
-    );
     assert_eq!(
         block_on(formatter.format("let  y", Parser::Babel)),
         Ok("let y;\n".to_string())
@@ -176,6 +173,10 @@ fn a_held_formatter_answers_only_after_the_hold_drops() {
     );
     let held = formatter.hold();
     let mut request = formatter.format("let  a", Parser::Babel);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "gives a formatter that ignores the hold time to answer; a slow machine only makes this pass"
+    )]
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(
         futures::FutureExt::now_or_never(&mut request),

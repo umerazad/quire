@@ -422,13 +422,19 @@ fn carets_in_an_injected_code_span_are_literal(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let literal: Vec<bool> = cx.update(|cx| {
         (2..=16)
-            .map(|at| super::super::literal(&buffer, at, cx))
+            .map(|at| super::super::covered_by(&buffer, at, &["code_span"], cx))
             .collect()
     });
     let mut expected = vec![false];
     expected.extend([true; 12]);
     expected.extend([false, false]);
     assert_eq!(literal, expected);
+}
+
+/// Where rt's commands step aside: the blocks Quire's do, and inline code.
+fn rt_literal(buffer: &gpui::Entity<language::Buffer>, head: usize, cx: &gpui::App) -> bool {
+    super::super::literal(buffer, head, cx)
+        || super::super::covered_by(buffer, head, &["code_span"], cx)
 }
 
 /// rt's Enter, Tab, and Shift-Tab at every caret position of its outline corpus, from
@@ -464,7 +470,7 @@ fn outline_commands_match_rt_parity_vectors(cx: &mut TestAppContext) {
         let (_, blocks, buffer) = parsed.last().unwrap();
         let head = byte(input, vector["pos"].as_u64().unwrap());
         let command = vector["command"].as_str().unwrap();
-        let outcome = if cx.update(|cx| super::super::literal(buffer, head, cx)) {
+        let outcome = if cx.update(|cx| rt_literal(buffer, head, cx)) {
             None
         } else if command == "split" {
             split(input, blocks, head, None, no_folds)

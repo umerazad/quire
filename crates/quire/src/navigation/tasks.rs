@@ -4,12 +4,16 @@
 //! a tag menu toggle terms in the filter text, which stays the one source of the filter.
 
 use super::{list_keys, live::Live, tag_edits::Writers};
-use crate::task_edit::{self, CaptureProject, CaptureTo, TaskChange, TaskRef};
+use crate::quire_assets::QuireIcon;
+use crate::task_edit::{
+    self, CaptureProject, CaptureTo, Captured, TaskChange, TaskRef, position_now,
+};
 use crate::tasks::{CycleTask, ToggleTask};
+use crate::write_queue::WriteQueue;
 use editor::{Editor, EditorEvent};
 use gpui::{
     App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable, ScrollStrategy,
-    SharedString, Subscription, Task, UniformListScrollHandle, WeakEntity, Window, uniform_list,
+    SharedString, Subscription, UniformListScrollHandle, WeakEntity, Window, uniform_list,
 };
 use quire_core::{
     tasks::{
@@ -18,10 +22,11 @@ use quire_core::{
     workspace::{ProjectStatus, TaskChoices, TaskView},
 };
 use quire_store::index::{IndexClient, ProjectSummary, TaskBoard, TaskItem, TaskQuery};
+use std::{collections::BTreeSet, rc::Rc};
 use ui::{
-    Button, ButtonLike, ButtonSize, ButtonStyle, Checkbox, Color, ContextMenu, Disableable,
-    DropdownMenu, IconButton, Label, LabelCommon, LabelSize, ListItem, ListItemSpacing,
-    PopoverMenu, ToggleState, Toggleable, Tooltip, prelude::*, v_flex,
+    Button, ButtonLike, ButtonSize, ButtonStyle, Checkbox, Color, ContextMenu, DropdownMenu,
+    IconButton, Label, LabelCommon, LabelSize, ListItem, ListItemSpacing, PopoverMenu, ToggleState,
+    Toggleable, Tooltip, prelude::*, v_flex,
 };
 
 gpui::actions!(
@@ -83,31 +88,32 @@ impl DuePush {
     }
 }
 
-/// The calendar icon that opens the due date menu, from the sidebar's Lucide set.
-const CALENDAR: &str = "icons/quire/sidebar/calendar-days.svg";
-
 /// The calendar menu and the push buttons ending an open task's row, in the Tasks browser and in
-/// live task lists. `set` gives the task at `index` a due date, or with None clears it; `pick`
-/// opens its typed date field. Menus are built only when opened, so long lists build none.
+/// live task lists. `set` gives the task a due date, or with None clears it; `pick` opens its typed
+/// date field. Both get the task, not its row: the list can sort anew while the menu is open. Menus
+/// are built only when opened, so long lists build none.
 pub(crate) fn quick_dates<V: 'static>(
     prefix: &'static str,
     index: usize,
     task: &TaskItem,
     today: &str,
     view: WeakEntity<V>,
-    set: fn(&mut V, usize, Option<String>, &mut Context<V>),
-    pick: fn(&mut V, usize, &mut Window, &mut Context<V>),
+    set: fn(&mut V, &TaskItem, Option<String>, &mut Context<V>),
+    pick: fn(&mut V, &TaskItem, &mut Window, &mut Context<V>),
 ) -> impl IntoElement + use<V> {
     let has_due = task.due.is_some();
     let today = today.to_owned();
     let menu_view = view.clone();
     let menu_today = today.clone();
+    let shown = Rc::new(task.clone());
+    let menu_task = shown.clone();
     let menu = PopoverMenu::new(SharedString::from(format!("{prefix}-dates-{index}")))
         .trigger(
             ButtonLike::new(SharedString::from(format!("{prefix}-dates-button-{index}")))
                 .size(ButtonSize::Compact)
                 .child(
-                    Icon::from_path(CALENDAR)
+                    QuireIcon::CalendarDays
+                        .icon()
                         .size(IconSize::Small)
                         .color(Color::Muted),
                 )
@@ -116,6 +122,7 @@ pub(crate) fn quick_dates<V: 'static>(
         .menu(move |window, cx| {
             let view = menu_view.clone();
             let today = menu_today.clone();
+            let task = menu_task.clone();
             Some(ContextMenu::build(window, cx, move |mut menu, _, _| {
                 let label = |name: &str, date: &Option<String>| match date {
                     Some(date) => format!("{name} · {}", short_date(date, &today)),
@@ -127,16 +134,16 @@ pub(crate) fn quick_dates<V: 'static>(
                     ("Next week", DuePush::NextWeek.date(&today)),
                 ];
                 for (name, date) in choices {
-                    let view = view.clone();
+                    let (view, task) = (view.clone(), task.clone());
                     menu = menu.entry(label(name, &date), None, move |_, cx| {
                         let date = date.clone();
-                        view.update(cx, |this, cx| set(this, index, date, cx)).ok();
+                        view.update(cx, |this, cx| set(this, &task, date, cx)).ok();
                     });
                 }
-                let picker = view.clone();
+                let (picker, picked) = (view.clone(), task.clone());
                 menu = menu.entry("Pick a date…", None, move |window, cx| {
                     picker
-                        .update(cx, |this, cx| pick(this, index, window, cx))
+                        .update(cx, |this, cx| pick(this, &picked, window, cx))
                         .ok();
                 });
                 if has_due {
@@ -144,14 +151,14 @@ pub(crate) fn quick_dates<V: 'static>(
                     menu = menu
                         .separator()
                         .entry("Clear due date", None, move |_, cx| {
-                            view.update(cx, |this, cx| set(this, index, None, cx)).ok();
+                            view.update(cx, |this, cx| set(this, &task, None, cx)).ok();
                         });
                 }
                 menu
             }))
         });
     let push = move |push: DuePush, name: &str, icon: IconName| {
-        let view = view.clone();
+        let (view, task) = (view.clone(), shown.clone());
         let date = push.date(&today);
         gpui::div()
             .debug_selector({
@@ -166,7 +173,7 @@ pub(crate) fn quick_dates<V: 'static>(
                     .tooltip(Tooltip::text(push.tooltip(&today)))
                     .on_click(move |_, _, cx| {
                         let date = date.clone();
-                        view.update(cx, |this, cx| set(this, index, date, cx)).ok();
+                        view.update(cx, |this, cx| set(this, &task, date, cx)).ok();
                     }),
             )
     };
@@ -324,11 +331,6 @@ pub fn next_action(project: &ProjectSummary) -> (String, bool) {
     }
 }
 
-/// A task's identity in a list: its page and block.
-fn identity(task: &TaskItem) -> (String, String) {
-    (task.source.page.to_lossy_string(), task.key.clone())
-}
-
 /// The date being typed for one task.
 struct DateEdit {
     task: TaskRef,
@@ -347,12 +349,13 @@ pub struct TasksView {
     date: Option<DateEdit>,
     pub(crate) new_project: Option<Entity<Editor>>,
     pub(crate) highlighted: usize,
-    selected: Vec<(String, String)>,
-    anchor: Option<(String, String)>,
+    /// The chosen tasks as they were listed when chosen; `chosen` finds their rows now.
+    selected: Vec<TaskItem>,
+    anchor: Option<TaskItem>,
     pub(crate) limit: usize,
     pub(crate) notice: Option<SharedString>,
     pub(crate) error: Option<SharedString>,
-    work: Option<Task<()>>,
+    work: WriteQueue,
     today: String,
     client: Option<IndexClient>,
     writers: Writers,
@@ -364,7 +367,7 @@ pub struct TasksView {
 }
 
 /// Where the next capture goes, read when it is submitted so a Settings change applies at once.
-pub type Destination = std::rc::Rc<dyn Fn(&App) -> Result<CaptureTo, String>>;
+pub type Destination = Rc<dyn Fn(&App) -> Result<CaptureTo, String>>;
 
 impl EventEmitter<TasksEvent> for TasksView {}
 
@@ -426,11 +429,11 @@ impl TasksView {
             limit,
             notice: None,
             error: None,
-            work: None,
+            work: WriteQueue::default(),
             today: String::new(),
             client: None,
             writers,
-            destination: std::rc::Rc::new(|_| Ok(CaptureTo::Inbox)),
+            destination: Rc::new(|_| Ok(CaptureTo::Inbox)),
             focus: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
             rich: Default::default(),
@@ -519,10 +522,10 @@ impl TasksView {
 
     /// The reference status line: whether the last change to a task is still being written.
     pub fn save_status(&self) -> &'static str {
-        match (&self.work, &self.error) {
-            (Some(_), _) => "Saving locally…",
-            (None, Some(_)) => "Not saved; see the message above",
-            (None, None) => "Saved locally",
+        match (self.work.is_busy(), &self.error) {
+            (true, _) => "Saving locally…",
+            (false, Some(_)) => "Not saved; see the message above",
+            (false, None) => "Saved locally",
         }
     }
 
@@ -685,48 +688,42 @@ impl TasksView {
         }
     }
 
-    pub fn is_selected(&self, task: &TaskItem) -> bool {
-        self.selected.contains(&identity(task))
+    /// The rows of the selected tasks still listed.
+    fn chosen(&self) -> BTreeSet<usize> {
+        self.selected
+            .iter()
+            .filter_map(|task| position_now(task, self.rows()))
+            .collect()
     }
 
     pub fn selected_count(&self) -> usize {
-        self.rows()
-            .iter()
-            .filter(|task| self.is_selected(task))
-            .count()
+        self.chosen().len()
     }
 
     /// Adds a task to the selection or takes it out; `range` selects every task from the last
     /// chosen one.
     pub fn select(&mut self, index: usize, range: bool, cx: &mut Context<Self>) {
-        let Some(task) = self.rows().get(index) else {
+        let Some(task) = self.rows().get(index).cloned() else {
             return;
         };
-        let key = identity(task);
         let from = self
             .anchor
             .as_ref()
-            .and_then(|anchor| self.rows().iter().position(|row| identity(row) == *anchor));
+            .and_then(|anchor| position_now(anchor, self.rows()));
+        let mut chosen = self.chosen();
         match from.filter(|_| range) {
-            Some(from) => {
-                let keys: Vec<_> = self.rows()[from.min(index)..=from.max(index)]
-                    .iter()
-                    .map(identity)
-                    .collect();
-                for key in keys {
-                    if !self.selected.contains(&key) {
-                        self.selected.push(key);
-                    }
+            Some(from) => chosen.extend(from.min(index)..=from.max(index)),
+            None => {
+                if !chosen.remove(&index) {
+                    chosen.insert(index);
                 }
             }
-            None => match self.selected.iter().position(|item| *item == key) {
-                Some(at) => {
-                    self.selected.remove(at);
-                }
-                None => self.selected.push(key.clone()),
-            },
         }
-        self.anchor = Some(key);
+        self.selected = chosen
+            .into_iter()
+            .map(|index| self.rows()[index].clone())
+            .collect();
+        self.anchor = Some(task);
         cx.notify();
     }
 
@@ -738,10 +735,9 @@ impl TasksView {
     /// The tasks a command applies to: the selection, else the highlighted task.
     fn targets(&self) -> Vec<TaskRef> {
         let chosen: Vec<TaskRef> = self
-            .rows()
-            .iter()
-            .filter(|task| self.is_selected(task))
-            .map(TaskRef::from)
+            .chosen()
+            .into_iter()
+            .map(|index| TaskRef::from(&self.rows()[index]))
             .collect();
         if chosen.is_empty() {
             self.highlighted_task()
@@ -763,26 +759,25 @@ impl TasksView {
         if tasks.is_empty() {
             return;
         }
-        let (open, storage) = (self.writers)(cx);
-        let work = task_edit::update(tasks, change, open, storage, cx);
         self.error = None;
-        self.work = Some(cx.spawn(async move |this, cx| {
-            let result = work.await;
-            this.update(cx, |this, cx| {
-                this.work = None;
-                match result {
-                    Ok(count) => {
-                        this.selected.clear();
-                        this.notice = Some(done(count).into());
-                        this.query(cx);
-                    }
-                    Err(error) => this.error = Some(error.into()),
+        let writers = self.writers.clone();
+        WriteQueue::run(
+            self,
+            |this| &mut this.work,
+            move |cx| {
+                let (open, storage) = writers(cx);
+                task_edit::update(tasks, change, open, storage, cx)
+            },
+            |this, result, cx| match result {
+                Ok(count) => {
+                    this.selected.clear();
+                    this.notice = Some(done(count).into());
+                    this.query(cx);
                 }
-                cx.notify();
-            })
-            .ok();
-        }));
-        cx.notify();
+                Err(error) => this.error = Some(error.into()),
+            },
+            cx,
+        );
     }
 
     /// Ticks the task at `index`: completes it, or reopens a done one.
@@ -826,17 +821,21 @@ impl TasksView {
         );
     }
 
-    /// Moves the task at `index` to `state`, as each row's state menu does (rt's per-row state
+    /// Highlights `task` where the list has it now, and returns it as the list has it.
+    fn highlight(&mut self, task: &TaskItem) -> Option<&TaskItem> {
+        let index = position_now(task, self.rows())?;
+        self.highlighted = index;
+        self.rows().get(index)
+    }
+
+    /// Moves `task` to `state`, as each row's state menu does (rt's per-row state
     /// select), leaving any other selected tasks where they are.
-    pub fn set_state(&mut self, index: usize, state: TaskState, cx: &mut Context<Self>) {
-        let Some(task) = self.rows().get(index) else {
-            return;
-        };
+    fn set_state(&mut self, task: &TaskItem, state: TaskState, cx: &mut Context<Self>) {
+        let task = self.highlight(task).unwrap_or(task);
         if task.state == state {
             return;
         }
         let task = TaskRef::from(task);
-        self.highlighted = index;
         self.run(
             vec![task],
             TaskChange::State(Action::Set(state)),
@@ -862,15 +861,11 @@ impl TasksView {
         )
     }
 
-    /// Gives the task at `index` the due date `date`, or with None clears it, as its calendar
+    /// Gives `task` the due date `date`, or with None clears it, as its calendar
     /// menu and push buttons do.
-    pub fn set_due(&mut self, index: usize, date: Option<String>, cx: &mut Context<Self>) {
-        let Some(task) = self.rows().get(index) else {
-            return;
-        };
-        let task = TaskRef::from(task);
+    fn set_due(&mut self, task: &TaskItem, date: Option<String>, cx: &mut Context<Self>) {
+        let task = TaskRef::from(self.highlight(task).unwrap_or(task));
         let today = self.today.clone();
-        self.highlighted = index;
         self.run(
             vec![task],
             TaskChange::Date(DateField::Due, date.clone()),
@@ -897,8 +892,9 @@ impl TasksView {
         );
     }
 
-    fn pick_due(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.edit_date(index, DateField::Due, window, cx)
+    fn pick_due(&mut self, task: &TaskItem, window: &mut Window, cx: &mut Context<Self>) {
+        let task = self.highlight(task).unwrap_or(task).clone();
+        self.type_date(&task, DateField::Due, window, cx)
     }
 
     /// Opens the date field for the highlighted task's created, due, or completed date.
@@ -909,9 +905,20 @@ impl TasksView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(task) = self.rows().get(index) else {
+        let Some(task) = self.rows().get(index).cloned() else {
             return;
         };
+        self.highlighted = index;
+        self.type_date(&task, field, window, cx)
+    }
+
+    fn type_date(
+        &mut self,
+        task: &TaskItem,
+        field: DateField,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let current = match field {
             DateField::Created => task.created.clone(),
             DateField::Due => task.due.clone(),
@@ -920,7 +927,6 @@ impl TasksView {
         let task = TaskRef::from(task);
         let editor = field_editor(current.as_deref(), window, cx);
         window.focus(&editor.focus_handle(cx), cx);
-        self.highlighted = index;
         self.date = Some(DateEdit {
             task,
             field,
@@ -996,36 +1002,64 @@ impl TasksView {
                 return;
             }
         };
-        let (open, storage) = (self.writers)(cx);
-        let work = task_edit::capture(value, project, to, open, client, storage, cx);
+        // Cleared now, so a task typed during the write is neither wiped nor joined to this one.
+        self.capture
+            .update(cx, |editor, cx| editor.clear(window, cx));
         self.error = None;
-        self.work = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = work.await;
-            this.update_in(cx, |this, window, cx| {
-                this.work = None;
-                match result {
-                    Ok(captured) => {
-                        this.capture
-                            .update(cx, |editor, cx| editor.clear(window, cx));
-                        this.filter
-                            .update(cx, |editor, cx| editor.clear(window, cx));
-                        this.choices.project = None;
-                        let view = match captured.state {
-                            TaskState::Inbox => TaskView::Inbox,
-                            TaskState::Next => TaskView::Next,
-                            TaskState::Waiting => TaskView::Waiting,
-                            TaskState::Someday => TaskView::Someday,
-                            TaskState::Done => TaskView::Done,
-                        };
-                        this.choose(view, cx);
-                        this.notice = Some("Task captured.".into());
-                    }
-                    Err(error) => this.error = Some(error.into()),
-                }
-                cx.notify();
-            })
-            .ok();
-        }));
+        let (writers, handle) = (self.writers.clone(), window.window_handle());
+        let typed = value.clone();
+        WriteQueue::run(
+            self,
+            |this| &mut this.work,
+            move |cx| {
+                let (open, storage) = writers(cx);
+                task_edit::capture(value, project, to, open, client, storage, cx)
+            },
+            move |_, result, cx| {
+                let this = cx.weak_entity();
+                cx.defer(move |cx| {
+                    handle
+                        .update(cx, |_, window, cx| {
+                            this.update(cx, |this, cx| this.captured(typed, result, window, cx))
+                                .ok();
+                        })
+                        .ok();
+                });
+            },
+            cx,
+        );
+    }
+
+    /// Shows the list a captured task went to, or gives back the text of one that failed.
+    fn captured(
+        &mut self,
+        typed: String,
+        result: Result<Captured, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(captured) => {
+                self.filter
+                    .update(cx, |editor, cx| editor.clear(window, cx));
+                self.choices.project = None;
+                let view = match captured.state {
+                    TaskState::Inbox => TaskView::Inbox,
+                    TaskState::Next => TaskView::Next,
+                    TaskState::Waiting => TaskView::Waiting,
+                    TaskState::Someday => TaskView::Someday,
+                    TaskState::Done => TaskView::Done,
+                };
+                self.choose(view, cx);
+                self.notice = Some("Task captured.".into());
+            }
+            Err(error) if self.capture.read(cx).is_empty(cx) => {
+                self.capture
+                    .update(cx, |editor, cx| editor.set_text(typed, window, cx));
+                self.error = Some(error.into());
+            }
+            Err(error) => self.error = Some(format!("“{typed}” was not captured. {error}").into()),
+        }
         cx.notify();
     }
 
@@ -1042,39 +1076,40 @@ impl TasksView {
             return;
         };
         let name = editor.read(cx).text(cx);
-        let (_, storage) = (self.writers)(cx);
-        let work = super::create_page_with(
-            storage,
-            client,
-            name,
-            PROJECTS_FOLDER.into(),
-            NEW_PROJECT_TEXT.into(),
-        );
-        self.work = Some(cx.spawn(async move |this, cx| {
-            let result = work.await;
-            this.update(cx, |this, cx| {
-                this.work = None;
-                match result {
-                    Ok(page) => {
-                        this.new_project = None;
-                        this.error = None;
-                        cx.emit(TasksEvent::Open {
-                            page,
-                            jump: None,
-                            beside: false,
-                        });
-                    }
-                    Err(error) => this.error = Some(error.into()),
+        let writers = self.writers.clone();
+        WriteQueue::run(
+            self,
+            |this| &mut this.work,
+            move |cx| {
+                let (_, storage) = writers(cx);
+                let work = super::create_page_with(
+                    storage,
+                    client,
+                    name,
+                    PROJECTS_FOLDER.into(),
+                    NEW_PROJECT_TEXT.into(),
+                );
+                cx.spawn(async move |_| work.await)
+            },
+            |this, result, cx| match result {
+                Ok(page) => {
+                    this.new_project = None;
+                    this.error = None;
+                    cx.emit(TasksEvent::Open {
+                        page,
+                        jump: None,
+                        beside: false,
+                    });
                 }
-                cx.notify();
-            })
-            .ok();
-        }));
+                Err(error) => this.error = Some(error.into()),
+            },
+            cx,
+        );
     }
 
     #[cfg(test)]
     pub fn idle(&self) -> bool {
-        self.work.is_none() && self.board.settled() && self.tags.settled()
+        !self.work.is_busy() && self.board.settled() && self.tags.settled()
     }
 }
 
@@ -1126,10 +1161,11 @@ impl TasksView {
             "task-rows",
             rows.len(),
             cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                let chosen = this.chosen();
                 range
                     .filter_map(|index| {
                         let task = rows.get(index)?;
-                        Some(this.render_task(index, task, &today, cx))
+                        Some(this.render_task(index, task, chosen.contains(&index), &today, cx))
                     })
                     .collect()
             }),
@@ -1142,6 +1178,7 @@ impl TasksView {
         &self,
         index: usize,
         task: &TaskItem,
+        chosen: bool,
         today: &str,
         cx: &mut Context<Self>,
     ) -> ListItem {
@@ -1151,7 +1188,7 @@ impl TasksView {
         } else {
             &[DateField::Created, DateField::Due]
         };
-        let state = self.state_menu(index, task.state, cx);
+        let state = self.state_menu(index, task, cx);
         let chips = fields.iter().map(|field| {
             let field = *field;
             let label = date_chip(task, field, today).map_or_else(
@@ -1182,7 +1219,7 @@ impl TasksView {
                     .child(
                         Checkbox::new(
                             ("select-task", index),
-                            if self.is_selected(task) {
+                            if chosen {
                                 ToggleState::Selected
                             } else {
                                 ToggleState::Unselected
@@ -1251,10 +1288,12 @@ impl TasksView {
     fn state_menu(
         &self,
         index: usize,
-        current: TaskState,
+        task: &TaskItem,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let view = cx.entity().downgrade();
+        let task = Rc::new(task.clone());
+        let current = task.state;
         let menu = PopoverMenu::new(("task-state", index))
             .trigger(
                 Button::new(("task-state-button", index), state_label(current))
@@ -1263,17 +1302,17 @@ impl TasksView {
                     .end_icon(Icon::new(IconName::ChevronDown).size(IconSize::XSmall)),
             )
             .menu(move |window, cx| {
-                let view = view.clone();
+                let (view, task) = (view.clone(), task.clone());
                 let menu = ContextMenu::build(window, cx, move |mut menu, _, _| {
                     for state in TaskState::ALL {
-                        let view = view.clone();
+                        let (view, task) = (view.clone(), task.clone());
                         menu = menu.toggleable_entry(
                             state_label(state),
                             state == current,
                             IconPosition::Start,
                             None,
                             move |_, cx| {
-                                view.update(cx, |this, cx| this.set_state(index, state, cx))
+                                view.update(cx, |this, cx| this.set_state(&task, state, cx))
                                     .ok();
                             },
                         );
@@ -1548,7 +1587,6 @@ impl Render for TasksView {
             .child(capture_menu)
             .child(
                 Button::new("capture", "Capture ↵")
-                    .disabled(self.work.is_some())
                     .on_click(cx.listener(|this, _, window, cx| this.submit_capture(window, cx))),
             );
         let filters = h_flex()

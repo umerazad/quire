@@ -129,8 +129,9 @@ async fn a_question_reads_the_notebook_through_its_tools_and_citations_open_what
     assert_eq!(calls[0]["error"], false);
     let read: serde_json::Value = serde_json::from_str(calls[0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(read["text"], "- apples are good and tasty ^b-apple");
-    wait_until(cx, "the cited block's label", |cx| {
-        cx.read(|cx| pane.read(cx).rendered(0, cx)).contains('↗')
+    wait_until(cx, "the cited block's text as its label", |cx| {
+        cx.read(|cx| pane.read(cx).rendered(0, cx))
+            .contains("↗ apples")
     });
     cx.read(|cx| {
         let pane = pane.read(cx);
@@ -431,7 +432,13 @@ async fn keeping_an_answer_marks_quoted_blocks_only_then(cx: &mut TestAppContext
             wait_until(cx, "today's page", |cx| {
                 notebook
                     .window
-                    .update(cx, |view, _, cx| view.refresh_catalogue(cx))
+                    .update(cx, |view, _, cx| {
+                        // A new request drops the one in flight, so asking on every look could
+                        // starve it.
+                        if view.nav.catalogue.is_none() {
+                            view.refresh_catalogue(cx);
+                        }
+                    })
                     .unwrap();
                 cx.run_until_parked();
                 found = read(&notebook, cx, |view, _| {
@@ -475,6 +482,10 @@ async fn cancel_ends_the_question_at_once_and_drops_its_late_answer(cx: &mut Tes
         retry: true,
     });
     assert_eq!(status(&notebook, 0, cx), canceled);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "gives a late answer time to arrive wrongly; a slow machine only makes this pass"
+    )]
     std::thread::sleep(std::time::Duration::from_millis(1500));
     cx.run_until_parked();
     assert_eq!(

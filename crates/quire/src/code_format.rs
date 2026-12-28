@@ -8,6 +8,7 @@
 
 pub(crate) mod toolbar;
 
+use crate::editor_actions::on_action;
 use editor::{Addon, Editor};
 use gpui::{App, ClipboardItem, Context, Entity, Global, KeyBinding, Task, Window, actions};
 use language::ToOffset as _;
@@ -76,25 +77,17 @@ fn formatting_start(editor: &Editor) -> Option<multi_buffer::Anchor> {
 
 pub fn init(cx: &mut App) {
     cx.observe_new(|editor: &mut Editor, _, cx| {
-        let handle = cx.entity().downgrade();
-        editor
-            .register_action(move |_: &FormatCode, window, cx| {
-                if let Some(editor) = handle.upgrade() {
-                    editor.update(cx, |editor, cx| format_code(editor, window, cx));
-                }
-            })
-            .detach();
-        let handle = cx.entity().downgrade();
-        editor
-            .register_action(move |_: &CopyCode, _, cx| {
-                if let Some(editor) = handle.upgrade() {
-                    editor.update(cx, |editor, cx| {
-                        let head = caret(editor, cx);
-                        copy_code_at(editor, head, cx)
-                    });
-                }
-            })
-            .detach();
+        on_action(editor, cx, |editor, _: &FormatCode, window, cx| {
+            editor.update(cx, |editor, cx| format_code(editor, window, cx));
+            true
+        });
+        on_action(editor, cx, |editor, _: &CopyCode, _, cx| {
+            editor.update(cx, |editor, cx| {
+                let head = caret(editor, cx);
+                copy_code_at(editor, head, cx)
+            });
+            true
+        });
     })
     .detach();
     cx.bind_keys([KeyBinding::new(

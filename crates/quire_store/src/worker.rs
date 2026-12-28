@@ -239,6 +239,48 @@ fn gate_error<S>(
         TryLockError::Poisoned(_) => QueueError::Stopped,
     }
 }
+/// Holds each reply for up to twice `QUIRE_REPLY_DELAY_MS`, and one in eight for ten times it, in
+/// debug builds. Storage and index replies usually land before a test looks, so a test that forgets
+/// to wait passes until the machine is busy. Uneven delays also change which worker answers first.
+/// They follow from `SEED` and the replies so far, so a failure repeats.
+fn late_reply() {
+    #[cfg(debug_assertions)]
+    {
+        use std::sync::{LazyLock, atomic::AtomicU64};
+        static DELAY: LazyLock<Option<u64>> = LazyLock::new(|| {
+            let value = std::env::var("QUIRE_REPLY_DELAY_MS").ok()?;
+            Some(value.parse().unwrap_or_else(|_| {
+                panic!(
+                    "QUIRE_REPLY_DELAY_MS is {value:?}, not a number of milliseconds. Set a whole number or unset it."
+                )
+            }))
+        });
+        static REPLIES: LazyLock<AtomicU64> = LazyLock::new(|| {
+            let seed = std::env::var("SEED")
+                .ok()
+                .and_then(|seed| seed.parse().ok());
+            AtomicU64::new(seed.unwrap_or(0))
+        });
+        if let Some(delay) = *DELAY {
+            let mixed = REPLIES
+                .fetch_add(1, Ordering::Relaxed)
+                .wrapping_add(1)
+                .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                >> 32;
+            let millis = if mixed.is_multiple_of(8) {
+                delay * 10
+            } else {
+                mixed / 8 % (2 * delay + 1)
+            };
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the delay is this function's purpose, on the worker's own thread"
+            )]
+            std::thread::sleep(std::time::Duration::from_millis(millis));
+        }
+    }
+}
+
 impl<S: 'static> Client<S> {
     pub(crate) fn request<T: Send + 'static>(
         &self,
@@ -252,7 +294,9 @@ impl<S: 'static> Client<S> {
         let request = Request {
             admission,
             run: Box::new(move |store| {
-                let _ = reply.send(work(store));
+                let answer = work(store);
+                late_reply();
+                let _ = reply.send(answer);
             }),
         };
         sender.try_send(request).map_err(|error| match error {

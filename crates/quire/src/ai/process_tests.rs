@@ -356,6 +356,10 @@ fn dropping_the_run_ends_its_process_tree_and_removes_its_folder() {
     );
     let started = async {
         while !pids.exists() {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "polls for a file a child process writes"
+            )]
             smol::Timer::after(Duration::from_millis(20)).await;
         }
     };

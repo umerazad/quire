@@ -5,8 +5,9 @@
 use super::{Jump, list_keys, live::Live, tag_edits::Writers, tasks::date_chip};
 use crate::task_edit::{self, TaskChange, TaskRef};
 use crate::tasks::ToggleTask;
+use crate::write_queue::WriteQueue;
 use gpui::{
-    App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, ScrollStrategy, Task,
+    App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, ScrollStrategy,
     UniformListScrollHandle, Window, px, uniform_list,
 };
 use quire_core::{
@@ -43,7 +44,7 @@ pub struct LinkedTasksView {
     today: String,
     highlighted: usize,
     writers: Writers,
-    work: Option<Task<()>>,
+    work: WriteQueue,
     error: Option<SharedString>,
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
@@ -68,7 +69,7 @@ impl LinkedTasksView {
             today: String::new(),
             highlighted: 0,
             writers,
-            work: None,
+            work: WriteQueue::default(),
             error: None,
             focus: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
@@ -151,26 +152,23 @@ impl LinkedTasksView {
         let Some(task) = self.shown().get(index).map(TaskRef::from) else {
             return;
         };
-        let (open, storage) = (self.writers)(cx);
-        let work = task_edit::update(
-            vec![task],
-            TaskChange::State(Action::Toggle),
-            open,
-            storage,
-            cx,
-        );
+        let writers = self.writers.clone();
         self.error = None;
-        self.work = Some(cx.spawn(async move |this, cx| {
-            let result = work.await;
-            this.update(cx, |this, cx| {
-                this.work = None;
+        WriteQueue::run(
+            self,
+            |this| &mut this.work,
+            move |cx| {
+                let (open, storage) = writers(cx);
+                let change = TaskChange::State(Action::Toggle);
+                task_edit::update(vec![task], change, open, storage, cx)
+            },
+            |this, result, _| {
                 if let Err(error) = result {
                     this.error = Some(error.into());
                 }
-                cx.notify();
-            })
-            .ok();
-        }));
+            },
+            cx,
+        );
     }
 
     fn render_task(&self, index: usize, task: &TaskItem, cx: &mut Context<Self>) -> ListItem {

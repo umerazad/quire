@@ -8,6 +8,9 @@ mod document;
 #[cfg(test)]
 mod test_wait;
 
+#[cfg(test)]
+mod test_work;
+
 #[cfg(feature = "full-editor")]
 mod editor_host;
 
@@ -105,6 +108,9 @@ mod semantic_excerpt;
 mod editor_projection;
 
 #[cfg(feature = "full-editor")]
+mod placeholder;
+
+#[cfg(feature = "full-editor")]
 mod write_style;
 
 #[cfg(feature = "full-editor")]
@@ -166,6 +172,12 @@ mod tag_labels;
 
 #[cfg(feature = "full-editor")]
 mod spellcheck;
+
+#[cfg(feature = "full-editor")]
+mod editor_actions;
+
+#[cfg(feature = "full-editor")]
+mod write_queue;
 
 #[cfg(feature = "full-editor")]
 mod motion;

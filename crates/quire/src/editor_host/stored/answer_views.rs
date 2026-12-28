@@ -72,6 +72,14 @@ impl StoredWindow {
         window.focus(&input, cx);
     }
 
+    pub(in crate::editor_host::stored) fn answer_tab_focus(
+        &self,
+        cx: &App,
+    ) -> Option<gpui::FocusHandle> {
+        let pane = self.nav.answer.tab.as_ref()?;
+        Some(pane.read(cx).input.focus_handle(cx))
+    }
+
     /// The tab's pane, while the main pane shows the "Ask the notebook" tab.
     pub(in crate::editor_host::stored) fn answer_tab_content(&self) -> Option<gpui::AnyElement> {
         (self.nav.view == Some(quire_core::workspace::BrowserView::Ai))

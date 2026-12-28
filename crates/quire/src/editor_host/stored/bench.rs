@@ -7,8 +7,7 @@
 use super::StoredWindow;
 use futures::channel::oneshot;
 use gpui::{
-    App, AsyncWindowContext, Focusable as _, Global, Keystroke, ParentElement as _, Styled as _,
-    WeakEntity, Window,
+    App, AsyncWindowContext, Global, Keystroke, ParentElement as _, Styled as _, WeakEntity, Window,
 };
 use quire_store::index::TaskQuery;
 use std::{
@@ -183,9 +182,10 @@ fn editable(this: &WeakEntity<StoredWindow>, page: Option<String>) -> Probe {
             page.as_deref().is_none_or(|page| shown.id() == page)
                 && shown.loaded().is_some()
                 && shown.persistence().is_some()
-                && this.editor.as_ref().is_some_and(|editor| {
-                    editor.read(cx).source.focus_handle(cx).is_focused(window)
-                })
+                && this
+                    .editor
+                    .as_ref()
+                    .is_some_and(|editor| editor.read(cx).shown_focus(cx).is_focused(window))
         })
     })
 }

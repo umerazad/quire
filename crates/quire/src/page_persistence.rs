@@ -120,6 +120,8 @@ pub struct PagePersistence {
     recover_requested: bool,
     stale: bool,
     held: bool,
+    /// A save asked for before the hold still waits for the one in flight, and runs despite it.
+    save_first: bool,
     hint: Option<(String, Arc<str>)>,
     save_by: Option<Instant>,
     task: Option<Task<()>>,
@@ -174,6 +176,7 @@ impl PagePersistence {
             recover_requested: false,
             stale: false,
             held: false,
+            save_first: false,
             hint: None,
             save_by: None,
             task: None,
@@ -391,10 +394,11 @@ impl PagePersistence {
             self.save_by = None;
         }
         if (save && !self.is_dirty(cx)) || (!save && self.is_secured(cx)) {
+            self.save_first &= !save;
             return;
         }
         let snapshot = self.buffer.read(cx).snapshot();
-        if save && (self.merge.is_some() || self.held) {
+        if save && (self.merge.is_some() || !self.may_save()) {
             self.queued_save = Some(snapshot);
             return;
         }
@@ -437,6 +441,7 @@ impl PagePersistence {
             return;
         };
         self.version = version;
+        self.save_first &= !save;
         self.pending = Some(Frozen {
             snapshot,
             source: self.source.clone(),
@@ -495,7 +500,7 @@ impl PagePersistence {
         }
         cx.notify();
         if succeeded {
-            if self.queued_save.is_some() && self.merge.is_none() && !self.held {
+            if self.queued_save.is_some() && self.merge.is_none() && self.may_save() {
                 let snapshot = self.queued_save.take().expect("queued save");
                 self.start(snapshot, true, cx);
             } else if self.recover_requested {
@@ -818,10 +823,19 @@ impl PagePersistence {
         &self.opened.path
     }
 
-    /// Defers this page's saves while another writer saves it.
-    pub fn hold(&mut self) {
+    /// Saves the page, then defers its later saves while another writer saves it. When a recovery
+    /// recording, a save, or a merge is in flight, this save follows it, hold or no hold: the
+    /// other writer's text already holds this page's typing, and merging that into a page still
+    /// based on the version before it would keep the typing twice.
+    pub fn save_and_hold(&mut self, cx: &mut Context<Self>) {
+        self.save(cx);
         self.held = true;
+        self.save_first = self.queued_save.is_some();
         self.autosave = None;
+    }
+
+    fn may_save(&self) -> bool {
+        !self.held || self.save_first
     }
 
     /// No save or merge is in flight.
@@ -831,6 +845,7 @@ impl PagePersistence {
 
     pub fn release(&mut self, cx: &mut Context<Self>) {
         self.held = false;
+        self.save_first = false;
         if self.queued_save.take().is_some() {
             self.save(cx);
         }

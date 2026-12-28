@@ -1,0 +1,15 @@
+# Calls that broke Quire before, and what to use in their place. Clippy reads this file for every
+# crate under crates/ (vendor/zed keeps Zed's own rules). `disallowed_methods` warns by default and
+# the gates turn warnings into errors.
+#
+# Where a call is right after all, say why at the site:
+#   #[expect(clippy::disallowed_methods, reason = "...")]
+# plans/regression-guardrails.md lists the breakage behind each entry.
+allow-private-module-inception = true
+avoid-breaking-exported-api = false
+disallowed-methods = [
+    { path = "std::thread::sleep", reason = "a fixed pause races a busy machine. In tests wait for the state with test_wait::until; in the app use the executor's timer" },
+    { path = "smol::Timer::after", reason = "real time ignores the test clock. Use cx.background_executor().timer(..)" },
+    { path = "ui::Icon::from_path", reason = "a wrong path draws nothing, with no error. Add the file to QuireIcon in quire_assets.rs and use QuireIcon::icon()" },
+    { path = "serde_json::from_reader", reason = "parsing from a reader is far slower than from a slice. Read the bytes, then use serde_json::from_slice" },
+]

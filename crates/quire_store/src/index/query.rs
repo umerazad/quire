@@ -216,6 +216,35 @@ impl QueryIndex {
         })
     }
 
+    /// [`Self::resolve_page`] for a few names: its queries prepared once and rerun for each. Past a
+    /// few hundred names, [`Self::page_resolver`] reads every page once instead.
+    pub(super) fn name_resolver(&self) -> Result<impl Fn(&str) -> Result<Option<PageRef>> + '_> {
+        let by = |column: &str| {
+            sqlez::statement::Statement::prepare(
+                &self.connection,
+                format!(
+                    "SELECT {PAGE_COLUMNS} FROM live_pages p WHERE p.deleted=0 AND p.{column}=?"
+                ),
+            )
+        };
+        let statements = std::cell::RefCell::new([
+            ("name_key", by("name_key")?),
+            ("title_key", by("title_key")?),
+            ("date", by("date")?),
+        ]);
+        Ok(move |target: &str| {
+            self.resolve_with(target, |column, value| {
+                let mut statements = statements.borrow_mut();
+                let (_, statement) = statements
+                    .iter_mut()
+                    .find(|(name, _)| *name == column)
+                    .context("Pages are looked up by name, title, or date")?;
+                let rows = statement.with_bindings(&value)?.rows::<PageRow>()?;
+                rows.into_iter().map(page_ref).collect()
+            })
+        })
+    }
+
     /// The reference resolution order over `pages(column, value)`, which lists the live pages
     /// whose `name_key`, `title_key`, or `date` column holds `value`.
     fn resolve_with(

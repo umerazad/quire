@@ -4,7 +4,7 @@
 use super::super::*;
 use super::tests::{Notebook, read, save, settle, wait_until};
 use crate::lifecycle::{
-    Activity, CLOSE_ANYWAY, FAILED, KEEP_EDITING, KEEP_WAITING, PATIENCE, POLL, STILL_WORKING,
+    Activity, CLOSE_ANYWAY, FAILED, KEEP_WAITING, PATIENCE, POLL, STILL_WORKING,
 };
 use crate::live_sync::LiveSync;
 use futures::{FutureExt as _, channel::oneshot};
@@ -60,7 +60,7 @@ fn open_synced_after(
     )
     .unwrap();
     let page = cx.update(|cx| session.open_page("p-a".into(), cx));
-    let window = cx.add_window(|window, cx| {
+    let window = super::tests::show(cx, |window, cx| {
         StoredWindow::new(session, page.clone(), path.clone(), "nb".into(), window, cx)
     });
     let notebook = Notebook {
@@ -323,7 +323,7 @@ fn a_failed_publication_asks_at_once_keeps_the_save_and_retries_on_the_next_quit
         detail.contains("Quire publishes them the next time this notebook opens"),
         "{detail}"
     );
-    cx.simulate_prompt_answer(KEEP_EDITING);
+    cx.simulate_prompt_answer(crate::lifecycle::KEEP_EDITING);
     cx.run_until_parked();
     assert_eq!(cx.platform_quit_count(), 0);
     let error = read(&synced.notebook, cx, |view, _| view.close_error.clone()).unwrap();

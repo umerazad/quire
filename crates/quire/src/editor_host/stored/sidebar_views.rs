@@ -8,6 +8,7 @@ use crate::navigation::{
     pointer_menu::{self, Entry, Item},
 };
 use crate::profiles::{OpenNotebookFolder, UseCurrentProfile, UsePersonalProfile, UseWorkProfile};
+use crate::quire_assets::QuireIcon;
 use gpui::{ClickEvent, FontWeight, px};
 use quire_core::workspace::{BrowserView, Destination};
 use quire_store::profiles::{Notebook, ProfileId};
@@ -15,13 +16,6 @@ use ui::{
     ButtonLike, ButtonSize, ButtonStyle, Color, Disableable, FixedWidth, IconName, KeyBinding,
     LabelSize, ListItem, PopoverMenu, Toggleable, Tooltip, h_flex, v_flex,
 };
-
-const BOOK_OPEN: &str = "icons/quire/sidebar/book-open.svg";
-const CALENDAR: &str = "icons/quire/sidebar/calendar-days.svg";
-const TEMPLATE: &str = "icons/quire/sidebar/layout-template.svg";
-const UPLOAD: &str = "icons/quire/sidebar/upload.svg";
-pub(in crate::editor_host::stored) const NEW_FILE: &str =
-    "icons/quire/sidebar/file-plus-corner.svg";
 
 /// The sidebar takes 21% of the window between the reference's narrowest and widest widths, which
 /// matches its 220, 225, and 272 px media-query steps at 850, 1067, and 1440 px windows.
@@ -83,9 +77,9 @@ impl NavEntry {
     fn icon(self) -> ui::Icon {
         match self {
             Self::Readme => ui::Icon::new(IconName::FileTextOutlined),
-            Self::Today | Self::Daily => ui::Icon::from_path(CALENDAR),
+            Self::Today | Self::Daily => QuireIcon::CalendarDays.icon(),
             Self::Tasks => ui::Icon::new(IconName::ListTodo),
-            Self::Templates => ui::Icon::from_path(TEMPLATE),
+            Self::Templates => QuireIcon::LayoutTemplate.icon(),
             Self::Pages => ui::Icon::new(IconName::FileMultiple),
             Self::Tags => ui::Icon::new(IconName::Hash),
             Self::Help => ui::Icon::new(IconName::CircleHelp),
@@ -233,7 +227,8 @@ impl StoredWindow {
                     .border_color(cx.theme().colors().border_variant)
                     .bg(cx.theme().colors().element_background)
                     .child(
-                        ui::Icon::from_path(BOOK_OPEN)
+                        QuireIcon::BookOpen
+                            .icon()
                             .size(ui::IconSize::Medium)
                             .color(Color::Accent),
                     ),
@@ -556,7 +551,7 @@ impl StoredWindow {
         let import = footer_button(
             "import-roam-data",
             "Import Roam data",
-            ui::Icon::from_path(UPLOAD),
+            QuireIcon::Upload.icon(),
         )
         .tab_index(order.next())
         .disabled(busy)

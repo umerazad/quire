@@ -27,6 +27,10 @@ pub fn until<C>(
         if Instant::now() >= deadline {
             panic!("timed out waiting for {}", describe(cx));
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the one wait loop: it looks again rather than trusting the pause"
+        )]
         std::thread::sleep(pause);
     }
 }
@@ -37,9 +41,61 @@ pub fn park(cx: &mut TestAppContext) {
 }
 
 /// A step that also moves the fake clock by `by` first, so debounces and timers fire.
-pub fn advance(by: Duration) -> impl Fn(&mut TestAppContext) {
+pub fn advance(by: Duration) -> impl FnMut(&mut TestAppContext) {
+    let mut tick = paced(by);
     move |cx| {
-        cx.executor().advance_clock(by);
+        tick(cx);
         cx.run_until_parked();
+    }
+}
+
+/// Moves the fake clock by `by` at each call, but never more than [`HEAD_START`] plus [`PACE`]
+/// times the real time since the first. Storage, index, and process threads answer in real time, so
+/// a clock that ran on without them reached timeouts and schedules a running app is far from.
+pub fn paced(by: Duration) -> impl FnMut(&mut TestAppContext) {
+    let mut started = None;
+    let mut moved = Duration::ZERO;
+    move |cx| {
+        let started = *started.get_or_insert_with(Instant::now);
+        if moved <= HEAD_START + started.elapsed() * PACE {
+            moved += by;
+            cx.executor().advance_clock(by);
+        }
+    }
+}
+
+/// Enough for every debounce to pass at once.
+const HEAD_START: Duration = Duration::from_secs(2);
+const PACE: u32 = 10;
+
+/// Ends the test process when work on this thread never returns, such as two views that keep
+/// answering each other, which would otherwise hang the run without a word. Each [`Self::step`]
+/// says what starts now and has [`PATIENCE`] to finish.
+pub struct Watchdog(std::sync::mpsc::Sender<String>);
+
+impl Watchdog {
+    pub fn new() -> Self {
+        let (steps, started) = std::sync::mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            let Ok(mut step) = started.recv() else { return };
+            loop {
+                match started.recv_timeout(PATIENCE) {
+                    Ok(next) => step = next,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                        eprintln!(
+                            "{step} did not finish within {PATIENCE:?}. Look for work that starts \
+                             itself again: run this test alone under a profiler."
+                        );
+                        std::process::exit(101);
+                    }
+                }
+            }
+        });
+        Self(steps)
+    }
+
+    pub fn step(&self, what: impl Into<String>) {
+        self.0.send(what.into()).ok();
     }
 }

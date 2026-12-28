@@ -4,7 +4,6 @@
 
 use super::*;
 use crate::navigation::page_history::{Clock, PageHistory, PageHistoryEvent};
-use gpui::DismissEvent;
 
 impl StoredWindow {
     /// Save times in the notebook's time zone, as a date and a 24-hour time.
@@ -58,12 +57,9 @@ impl StoredWindow {
             today: self.today().unwrap_or_default(),
         };
         let history = cx.new(|cx| PageHistory::new(page, path, writers, index, clock, window, cx));
-        cx.subscribe_in(&history, window, |this, _, _: &DismissEvent, window, cx| {
-            this.nav.page_history = None;
-            this.focus_active(window, cx);
-            cx.notify();
-        })
-        .detach();
+        self.on_closed(&history, None, |nav| nav.page_history = None, window, cx);
+        let frame = history.focus_handle(cx);
+        self.close_when_left(&history, &frame, PageHistory::cancel, window, cx);
         cx.subscribe_in(
             &history,
             window,

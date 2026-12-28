@@ -7,6 +7,7 @@
 //! buffer see it. Semantics live in `quire_core::tasks`; this module supplies the native
 //! Markdown analysis and the clock.
 
+use crate::editor_actions::on_action;
 use crate::markdown_blocks::Block;
 use editor::{Editor, SelectionEffects};
 use gpui::{App, Context, Entity, Global, KeyBinding, Window, actions};
@@ -74,62 +75,36 @@ pub fn init(cx: &mut App) {
         });
     }
     cx.observe_new(|editor: &mut Editor, _, cx| {
-        let handle = cx.entity().downgrade();
-        for shortcut in [Shortcut::Toggle, Shortcut::Cycle] {
-            let handle = handle.clone();
-            let run = move |window: &mut Window, cx: &mut App| {
-                let handled = handle.upgrade().is_some_and(|editor| {
-                    editor.update(cx, |editor, cx| run(editor, shortcut, None, window, cx))
-                });
-                if !handled {
-                    cx.propagate();
-                }
-            };
-            match shortcut {
-                Shortcut::Toggle => editor
-                    .register_action(move |_: &ToggleTask, window, cx| run(window, cx))
-                    .detach(),
-                Shortcut::Cycle => editor
-                    .register_action(move |_: &CycleTask, window, cx| run(window, cx))
-                    .detach(),
-            }
-        }
-        let dated = |due: Due| {
-            let handle = handle.clone();
-            move |window: &mut Window, cx: &mut App| {
-                let handled = handle.upgrade().is_some_and(|editor| {
-                    editor.update(cx, |editor, cx| set_due(editor, &due, None, window, cx))
-                });
-                if !handled {
-                    cx.propagate();
-                }
-            }
-        };
-        let tomorrow = dated(Due::Tomorrow);
-        let next_week = dated(Due::NextWeek);
-        let clear = dated(Due::Clear);
-        editor
-            .register_action(move |_: &DueTomorrow, window, cx| tomorrow(window, cx))
-            .detach();
-        editor
-            .register_action(move |_: &DueNextWeek, window, cx| next_week(window, cx))
-            .detach();
-        editor
-            .register_action(move |_: &ClearDueDate, window, cx| clear(window, cx))
-            .detach();
-        let handle = handle.clone();
-        editor
-            .register_action(move |_: &SetDueDate, window, cx| {
-                let handled = handle.upgrade().is_some_and(|editor| {
-                    editor.update(cx, |editor, cx| {
-                        crate::task_controls::pick_at_caret(editor, window, cx)
-                    })
-                });
-                if !handled {
-                    cx.propagate();
-                }
+        on_action(editor, cx, |editor, _: &ToggleTask, window, cx| {
+            editor.update(cx, |editor, cx| {
+                run(editor, Shortcut::Toggle, None, window, cx)
             })
-            .detach();
+        });
+        on_action(editor, cx, |editor, _: &CycleTask, window, cx| {
+            editor.update(cx, |editor, cx| {
+                run(editor, Shortcut::Cycle, None, window, cx)
+            })
+        });
+        on_action(editor, cx, |editor, _: &DueTomorrow, window, cx| {
+            editor.update(cx, |editor, cx| {
+                set_due(editor, &Due::Tomorrow, None, window, cx)
+            })
+        });
+        on_action(editor, cx, |editor, _: &DueNextWeek, window, cx| {
+            editor.update(cx, |editor, cx| {
+                set_due(editor, &Due::NextWeek, None, window, cx)
+            })
+        });
+        on_action(editor, cx, |editor, _: &ClearDueDate, window, cx| {
+            editor.update(cx, |editor, cx| {
+                set_due(editor, &Due::Clear, None, window, cx)
+            })
+        });
+        on_action(editor, cx, |editor, _: &SetDueDate, window, cx| {
+            editor.update(cx, |editor, cx| {
+                crate::task_controls::pick_at_caret(editor, window, cx)
+            })
+        });
     })
     .detach();
     let platform = |mac: &'static str, other: &'static str| {

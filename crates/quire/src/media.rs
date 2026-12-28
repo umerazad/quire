@@ -444,47 +444,36 @@ pub(crate) fn headers(
     media
         .shown
         .iter()
-        .enumerate()
-        .map(|(ordinal, shown)| {
+        .map(|shown| {
             let label = shown.label.clone();
             let spot = shown.spot.clone();
             let host = host.clone();
-            let placeholder = FoldPlaceholder {
-                collapsed_text: Some("▣".into()),
-                constrain_width: false,
-                merge_adjacent: false,
-                type_tag: Some(type_tag),
-                render: Arc::new(move |_, _, cx| {
-                    use theme::ActiveTheme;
-                    let host = host.clone();
-                    let start = spot.range.start;
-                    crate::editor_projection::inline_control(
-                        ("quire-media-header", ordinal),
-                        host.clone(),
-                    )
-                    .debug_selector(|| "quire-media-header".into())
-                    .aria_label(label.clone())
-                    .cursor_text()
-                    .text_color(cx.theme().colors().text_muted)
-                    .child(label.clone())
-                    .on_click(move |_, window, cx| {
-                        cx.stop_propagation();
-                        host.update(cx, |editor, cx| {
-                            window.focus(&editor.focus_handle(cx), cx);
-                            editor.change_selections(
-                                Default::default(),
-                                window,
-                                cx,
-                                |selections| {
-                                    selections.select_anchor_ranges([start..start]);
-                                },
-                            );
-                        })
-                        .ok();
+            let placeholder = crate::placeholder::glyph(type_tag, '▣', move |range, cx| {
+                use theme::ActiveTheme;
+                let host = host.clone();
+                let start = spot.range.start;
+                crate::editor_projection::inline_control(
+                    "quire-media-header",
+                    &range.start,
+                    host.clone(),
+                )
+                .debug_selector(|| "quire-media-header".into())
+                .aria_label(label.clone())
+                .cursor_text()
+                .text_color(cx.theme().colors().text_muted)
+                .child(label.clone())
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    host.update(cx, |editor, cx| {
+                        window.focus(&editor.focus_handle(cx), cx);
+                        editor.change_selections(Default::default(), window, cx, |selections| {
+                            selections.select_anchor_ranges([start..start]);
+                        });
                     })
-                    .into_any_element()
-                }),
-            };
+                    .ok();
+                })
+                .into_any_element()
+            });
             (shown.spot.clone(), placeholder)
         })
         .collect()
@@ -526,7 +515,16 @@ pub(crate) fn file_embeds(editor: &Editor) -> Vec<Entity<FileView>> {
         .unwrap_or_default()
 }
 
-/// The PDFs this view shows, in page order.
+/// Whether a PDF the page shows has the focus.
+pub(crate) fn focus_is_inside(editor: &Editor, window: &gpui::Window, cx: &gpui::App) -> bool {
+    editor.addon::<Media>().is_some_and(|media| {
+        media.shown.iter().any(|shown| match &shown.view {
+            View::Pdf(view) => view.focus_handle(cx).contains_focused(window, cx),
+            _ => false,
+        })
+    })
+}
+
 #[cfg(test)]
 pub(crate) fn pdfs(editor: &Editor) -> Vec<Entity<PdfView>> {
     editor

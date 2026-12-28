@@ -43,14 +43,10 @@ fn register<A: gpui::Action>(
     cx: &mut Context<Editor>,
     act: impl Fn(&Entity<Editor>, &mut Window, &mut App) + 'static,
 ) {
-    let handle = cx.entity().downgrade();
-    editor
-        .register_action(move |_: &A, window, cx| {
-            if let Some(editor) = handle.upgrade() {
-                act(&editor, window, cx);
-            }
-        })
-        .detach();
+    crate::editor_actions::on_action(editor, cx, move |editor, _: &A, window, cx| {
+        act(editor, window, cx);
+        true
+    });
 }
 
 /// The 0-based buffer rows the newest selection touches, when it is not empty.

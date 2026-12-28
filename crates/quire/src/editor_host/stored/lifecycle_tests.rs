@@ -209,6 +209,8 @@ fn closing_anyway_after_storage_stops_keeps_saved_text_for_the_next_launch(
     request_close(notebook, cx);
     wait_until(cx, "the failure question", |cx| cx.has_pending_prompt());
     assert_eq!(cx.pending_prompt().unwrap().0, FAILED);
+    // The test platform keeps the active window alive even once it is closed.
+    super::tests::deactivate(notebook.window, cx);
     cx.simulate_prompt_answer(CLOSE_ANYWAY);
     cx.run_until_parked();
     assert!(!is_open(notebook.window, cx));
@@ -351,7 +353,8 @@ fn choosing_a_profile_on_the_notebook_card_opens_its_notebook(cx: &mut TestAppCo
             .unwrap();
     }
     super::tests::draw(&opened.notebook, cx);
-    for key in ["down", "down", "enter"] {
+    cx.dispatch_action(opened.notebook.window.into(), menu::SelectFirst);
+    for key in ["down", "enter"] {
         cx.simulate_keystrokes(opened.notebook.window.into(), key);
     }
     wait_for_switch(cx, "the Work notebook to open from the card", |cx| {

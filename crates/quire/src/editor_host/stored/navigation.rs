@@ -73,6 +73,8 @@ pub(super) struct Navigation {
     saves: usize,
     creating: Option<Creating>,
     pub(super) error: Option<SharedString>,
+    /// Closes the open dialog when focus leaves it.
+    leaving: Option<gpui::Subscription>,
     pub(super) side: Option<SidePane>,
     /// Where the caret goes once the page just opened can show it.
     pub(super) jump: Option<reveal::PendingJump>,
@@ -137,6 +139,7 @@ impl Navigation {
             saves: 0,
             creating: None,
             error: None,
+            leaving: None,
             side: None,
             jump: None,
             last_editor: None,
@@ -378,7 +381,7 @@ impl StoredWindow {
             self.editor = self.cached_editor(&self.page);
             self.attach_editor(window, cx);
             match &self.editor {
-                Some(editor) => window.focus(&editor.read(cx).source.focus_handle(cx), cx),
+                Some(editor) => window.focus(&editor.read(cx).shown_focus(cx), cx),
                 None => window.focus(&self.nav.loading_focus, cx),
             }
             self.update_title(window, cx);
@@ -439,22 +442,85 @@ impl StoredWindow {
             .in_folder(folder)
             .with_commands(commands);
         let picker = cx.new(|cx| Picker::uniform_list(palette, window, cx).reopenable(false, cx));
-        cx.subscribe_in(&picker, window, |this, _, _: &DismissEvent, window, cx| {
-            this.nav.palette = None;
-            this.focus_active(window, cx);
-            cx.notify();
-        })
-        .detach();
+        self.on_closed(&picker, None, |nav| nav.palette = None, window, cx);
         picker.update(cx, |picker, cx| picker.focus(window, cx));
         self.nav.palette = Some(picker);
         cx.notify();
     }
 
-    pub(super) fn focus_active(&self, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        if let Some(editor) = &self.editor {
-            let focus = editor.read(cx).source.focus_handle(cx);
-            window.focus(&focus, cx);
+    /// Returns focus to `previous`, or to the shown page when what had it is no longer on screen.
+    pub(super) fn give_back(
+        &self,
+        previous: Option<&gpui::FocusHandle>,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        match previous.filter(|previous| self.nav.loading_focus.contains(previous, window)) {
+            Some(previous) => window.focus(previous, cx),
+            None => self.focus_active(window, cx),
         }
+    }
+
+    /// Runs `closed` when `overlay`, shown over the window, is dismissed. Focus then returns to
+    /// `previous`, or else the shown page, unless it has already moved elsewhere.
+    pub(super) fn on_closed<T: gpui::Focusable + gpui::EventEmitter<DismissEvent>>(
+        &self,
+        overlay: &Entity<T>,
+        previous: Option<gpui::FocusHandle>,
+        closed: fn(&mut Navigation),
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        cx.subscribe_in(
+            overlay,
+            window,
+            move |this, overlay, _: &DismissEvent, window, cx| {
+                closed(&mut this.nav);
+                let moved = window.focused(cx).is_some()
+                    && !overlay.focus_handle(cx).contains_focused(window, cx);
+                if !moved {
+                    this.give_back(previous.as_ref(), window, cx);
+                }
+                cx.notify();
+            },
+        )
+        .detach();
+    }
+
+    /// Cancels `dialog` when focus leaves its `frame`, as Zed's modals do, so keys never go to a
+    /// page behind it. Switching to another window keeps it open.
+    pub(super) fn close_when_left<T: 'static>(
+        &mut self,
+        dialog: &Entity<T>,
+        frame: &gpui::FocusHandle,
+        cancel: fn(&mut T, &mut gpui::Context<T>),
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        let dialog = dialog.downgrade();
+        self.nav.leaving = Some(cx.on_focus_out(frame, window, move |_, _, window, cx| {
+            if window.is_window_active() {
+                dialog.update(cx, cancel).ok();
+            }
+        }));
+    }
+
+    /// Focuses what the main pane shows.
+    pub(super) fn focus_active(&self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let shown = match (self.nav.view, &self.nav.tags.shown) {
+            (Some(BrowserView::Tags), _) => handle(&self.nav.tags.list, cx),
+            (Some(BrowserView::Tasks), _) => handle(&self.nav.tasks.list, cx),
+            (Some(BrowserView::Ai), _) => self.answer_tab_focus(cx),
+            (Some(BrowserView::Pages | BrowserView::Daily), _) => {
+                handle(&self.nav.browsers.filter, cx)
+            }
+            (None, Some(_)) => handle(&self.shown_tag_page(), cx),
+            (None, None) => self
+                .editor
+                .as_ref()
+                .map(|editor| editor.read(cx).shown_focus(cx)),
+        };
+        window.focus(shown.as_ref().unwrap_or(&self.nav.loading_focus), cx);
     }
 
     fn choose(
@@ -500,6 +566,48 @@ impl StoredWindow {
         let storage = self.session.borrow().storage();
         let path = page_path(&title, &folder).ok();
         let work = create_page(storage, index, title, folder);
+        self.show_created(path, work, beside, window, cx);
+    }
+
+    /// Creates the page a link names, or opens it when it was made after the link was looked up.
+    pub(super) fn create_linked(
+        &mut self,
+        title: String,
+        beside: bool,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        let Some(index) = self.index_client(cx) else {
+            return;
+        };
+        let storage = self.session.borrow().storage();
+        let path = page_path(&title, "").ok();
+        let work = async move {
+            let created = create_page(storage, index.clone(), title.clone(), String::new()).await;
+            match created {
+                Ok(page) => Ok(page),
+                Err(error) => match crate::query_index::ask(index.find_page(title)).await {
+                    Ok(Some(found)) => Ok(found.page.to_lossy_string()),
+                    _ => Err(error),
+                },
+            }
+        };
+        self.show_created(path, work, beside, window, cx);
+    }
+
+    /// Opens the page `work` creates at `path`. A create of the same page already running opens it, so
+    /// asking again meanwhile, as a second click on a link does, leaves it to that.
+    fn show_created(
+        &mut self,
+        path: Option<String>,
+        work: impl Future<Output = Result<String, String>> + 'static,
+        beside: bool,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        if path.as_deref().is_some_and(|path| self.creating_at(path)) {
+            return;
+        }
         let task = cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
             this.update_in(cx, |this, window, cx| {
@@ -795,7 +903,7 @@ impl StoredWindow {
         self.link_editors(&editor, window, cx);
         self.track_editor_focus(&editor, window, cx);
         match (focus, previous) {
-            (true, _) => window.focus(&editor.read(cx).source.focus_handle(cx), cx),
+            (true, _) => window.focus(&editor.read(cx).shown_focus(cx), cx),
             (false, Some(previous)) => window.focus(&previous, cx),
             (false, None) => window.blur(cx),
         }
@@ -808,6 +916,10 @@ impl StoredWindow {
         self.show_side_references(window, cx);
         self.apply_jump(window, cx);
     }
+}
+
+fn handle<T: gpui::Focusable>(view: &Option<Entity<T>>, cx: &App) -> Option<gpui::FocusHandle> {
+    view.as_ref().map(|view| view.focus_handle(cx))
 }
 
 pub(super) fn holds_focus(editor: &Entity<NotebookWindow>, window: &Window, cx: &App) -> bool {
@@ -986,7 +1098,7 @@ impl StoredWindow {
 
 #[cfg(test)]
 #[path = "navigation_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 #[cfg(test)]
 #[path = "workspace_tests.rs"]
@@ -1139,3 +1251,14 @@ mod example_tests;
 #[cfg(test)]
 #[path = "workspace_chrome_tests.rs"]
 mod workspace_chrome_tests;
+
+#[cfg(test)]
+#[path = "key_tests.rs"]
+mod key_tests;
+
+#[cfg(test)]
+#[path = "cost_law_tests.rs"]
+mod cost_law_tests;
+#[cfg(test)]
+#[path = "view_law_tests.rs"]
+mod view_law_tests;

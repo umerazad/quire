@@ -16,3 +16,15 @@ rquickjs = "=0.14.0"
 hex.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+
+# The same in every Quire crate; tools/guardrails.ts checks that. `workspace = true` would bring in
+# Zed's table, which turns off every clippy::style lint.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+dbg_macro = "deny"
+disallowed_methods = "deny"
+todo = "deny"

@@ -31,6 +31,15 @@ const EXECUTE_TIMEOUT: Duration = Duration::from_secs(30);
 const SHELL_TIMEOUT: Duration = Duration::from_secs(5);
 const STDERR_KEPT: usize = 4000;
 
+/// Bounds a CLI, which runs in real time, so the test clock must not hurry it.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a child process ignores the test clock"
+)]
+fn real_timer(after: Duration) -> smol::Timer {
+    smol::Timer::after(after)
+}
+
 /// How runs find and start CLIs. The app uses the login shell's PATH; tests pass their own
 /// folders and environment so they never reach an installed CLI.
 #[derive(Clone, Debug, Default)]
@@ -163,7 +172,7 @@ async fn login_search_path() -> Vec<PathBuf> {
         .output()
         .map(|output| output.ok())
         .or(async {
-            smol::Timer::after(SHELL_TIMEOUT).await;
+            real_timer(SHELL_TIMEOUT).await;
             None
         })
         .await;
@@ -242,7 +251,7 @@ impl Host {
             .output()
             .map(|output| output.map_err(|error| error.to_string()))
             .or(async {
-                smol::Timer::after(EXECUTE_TIMEOUT).await;
+                real_timer(EXECUTE_TIMEOUT).await;
                 Err("it did not finish within 30 seconds".into())
             })
             .await?;
@@ -277,7 +286,7 @@ impl Host {
             .output()
             .map(|output| output.map_err(|error| error.to_string()))
             .or(async {
-                smol::Timer::after(VERSION_TIMEOUT).await;
+                real_timer(VERSION_TIMEOUT).await;
                 Err("it did not answer within 10 seconds".into())
             })
             .await
@@ -459,7 +468,7 @@ impl Host {
             .map(|(_, read)| Ok(read))
             .or(cancel.map(|()| Err(Outcome::Canceled)))
             .or(async {
-                smol::Timer::after(timeout).await;
+                real_timer(timeout).await;
                 Err(Outcome::Failed {
                     message: timeout_error(backend, timeout.as_secs()),
                     retry: true,
@@ -480,7 +489,7 @@ impl Host {
                     .status()
                     .map(Some)
                     .or(async {
-                        smol::Timer::after(timeout).await;
+                        real_timer(timeout).await;
                         None
                     })
                     .await;

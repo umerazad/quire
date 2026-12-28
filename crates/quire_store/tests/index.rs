@@ -1014,6 +1014,7 @@ fn text_hits_find_substrings_in_unsaved_text_up_to_eight_per_page() -> Result<()
 }
 
 /// Breaks the `blocks` table's root page, which opening the index never reads.
+#[cfg(unix)]
 fn damage_blocks(file: &Path) -> Result<()> {
     let connection = sqlez::connection::Connection::open_file(file.to_str().unwrap());
     let root: i64 =
@@ -1031,6 +1032,7 @@ fn damage_blocks(file: &Path) -> Result<()> {
 }
 
 /// Copies the index file's size and times into its seal, as unnoticed media damage would leave it.
+#[cfg(unix)]
 fn forge_seal(file: &Path) -> Result<()> {
     let metadata = std::fs::metadata(file)?;
     let nanos = |time: std::time::SystemTime| {

@@ -131,47 +131,51 @@ fn outline(page: &Page, block: &Block, shown: usize) -> Outline {
 }
 
 impl QueryIndex {
-    fn page_rows(&self, revision: &str) -> Result<Page> {
+    fn page_reader(&self) -> Result<impl FnMut(String) -> Result<Page> + '_> {
         type BlockRow = (
             (String, Option<String>, u32, u32),
             (u32, u32, Option<String>, String),
         );
-        let blocks: Vec<BlockRow> = self.connection.select_bound(
+        let connection = &self.connection;
+        let mut blocks = connection.select_bound::<String, BlockRow>(
             "SELECT key,parent,start,content_from,content_to,subtree_to,id,content FROM live_blocks WHERE revision=? ORDER BY ordinal",
-        )?(revision)?;
-        let blocks: Vec<Block> = blocks
-            .into_iter()
-            .map(
-                |((key, parent, from, content_from), (content_to, subtree_to, id, content))| {
-                    Block {
-                        key,
-                        parent,
-                        from,
-                        content_from,
-                        content_to,
-                        subtree_to,
-                        id,
-                        content,
-                    }
-                },
-            )
-            .collect();
-        Ok(Page {
-            by_key: blocks
-                .iter()
-                .enumerate()
-                .map(|(index, block)| (block.key.clone(), index))
-                .collect(),
-            blocks,
-            links: self.connection.select_bound(
-                "SELECT target,start FROM live_links WHERE revision=? AND kind='page' ORDER BY ordinal",
-            )?(revision)?,
-            tags: self.connection.select_bound(
-                "SELECT tag,start FROM live_tagged WHERE revision=? ORDER BY ordinal",
-            )?(revision)?,
-            front_tags: self.connection.select_bound(
-                "SELECT tag FROM live_front_tags WHERE revision=? ORDER BY ordinal",
-            )?(revision)?,
+        )?;
+        let mut links = connection.select_bound(
+            "SELECT target,start FROM live_links WHERE revision=? AND kind='page' ORDER BY ordinal",
+        )?;
+        let mut tags = connection
+            .select_bound("SELECT tag,start FROM live_tagged WHERE revision=? ORDER BY ordinal")?;
+        let mut front_tags = connection
+            .select_bound("SELECT tag FROM live_front_tags WHERE revision=? ORDER BY ordinal")?;
+        Ok(move |revision: String| {
+            let blocks: Vec<Block> = blocks(revision.clone())?
+                .into_iter()
+                .map(
+                    |((key, parent, from, content_from), (content_to, subtree_to, id, content))| {
+                        Block {
+                            key,
+                            parent,
+                            from,
+                            content_from,
+                            content_to,
+                            subtree_to,
+                            id,
+                            content,
+                        }
+                    },
+                )
+                .collect();
+            Ok(Page {
+                by_key: blocks
+                    .iter()
+                    .enumerate()
+                    .map(|(index, block)| (block.key.clone(), index))
+                    .collect(),
+                blocks,
+                links: links(revision.clone())?,
+                tags: tags(revision.clone())?,
+                front_tags: front_tags(revision)?,
+            })
         })
     }
 
@@ -244,11 +248,12 @@ impl QueryIndex {
     /// The outline of the block holding each `(revision, position, shown)`, listing up to
     /// `shown` nested blocks, so a row can load more of them in place.
     pub fn outlines_with(&self, at: &[(String, u32, usize)]) -> Result<Vec<Outline>> {
+        let mut page_rows = self.page_reader()?;
         let mut pages: HashMap<String, Page> = HashMap::new();
         at.iter()
             .map(|(revision, position, shown)| {
                 if !pages.contains_key(revision) {
-                    pages.insert(revision.clone(), self.page_rows(revision)?);
+                    pages.insert(revision.clone(), page_rows(revision.clone())?);
                 }
                 let rows = &pages[revision];
                 Ok(block_at(&rows.blocks, *position)
@@ -266,13 +271,14 @@ impl QueryIndex {
         oldest_first: bool,
     ) -> Result<Vec<ReferenceBlock>> {
         let backlinks = self.backlinks(page)?;
+        let mut page_rows = self.page_reader()?;
         let mut pages: HashMap<String, Page> = HashMap::new();
         let mut seen = HashSet::new();
         let mut blocks = Vec::new();
         for link in backlinks {
             let revision = link.source.revision.clone();
             if !pages.contains_key(&revision) {
-                pages.insert(revision.clone(), self.page_rows(&revision)?);
+                pages.insert(revision.clone(), page_rows(revision.clone())?);
             }
             let rows = &pages[&revision];
             let block = block_at(&rows.blocks, link.link.from);

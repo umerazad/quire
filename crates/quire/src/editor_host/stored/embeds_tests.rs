@@ -16,7 +16,7 @@ fn nested(editor: &Entity<editor::Editor>, cx: &mut TestAppContext) -> Vec<Entit
     cx.update(|cx| crate::embeds::nested_editors(editor.read(cx)))
 }
 
-fn stored_text(notebook: &Notebook, page: &str) -> String {
+pub(super) fn stored_text(notebook: &Notebook, page: &str) -> String {
     let store = quire_store::notebook::NotebookStore::open(&notebook.path, "nb", "local").unwrap();
     store
         .checkout(page, None)
@@ -609,8 +609,6 @@ fn embedded_blocks_underline_misspelled_words(cx: &mut TestAppContext) {
     let embedded = nested(&editor, cx).remove(0);
     wait_until(cx, "the embed's underline", |cx| {
         draw(&notebook, cx);
-        cx.executor().advance_clock(crate::spellcheck::QUIET * 2);
-        cx.run_until_parked();
         cx.update(|cx| crate::spellcheck::underlined(embedded.read(cx), cx)) == ["Orignal"]
     });
 }

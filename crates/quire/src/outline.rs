@@ -330,30 +330,24 @@ fn register<A: Action>(
     cx: &mut Context<Editor>,
     run: fn(&mut Editor, &A, &mut Window, &mut Context<Editor>) -> Option<Handled>,
 ) {
-    let handle = cx.entity().downgrade();
-    editor
-        .register_action(move |action: &A, window, cx| {
-            let Some(editor) = handle.upgrade() else {
-                return cx.propagate();
-            };
-            if !editor.focus_handle(cx).is_focused(window) {
-                return cx.propagate();
+    crate::editor_actions::on_action(editor, cx, move |editor, action: &A, window, cx| {
+        if !editor.focus_handle(cx).is_focused(window) {
+            return false;
+        }
+        match editor.update(cx, |editor, cx| run(editor, action, window, cx)) {
+            None => return false,
+            Some(Handled::Done) => {}
+            Some(Handled::Record) => {
+                vim::record_host_command(editor, cx);
+                vim::end_host_visual(editor, window, cx);
             }
-            let handled = editor.update(cx, |editor, cx| run(editor, action, window, cx));
-            match handled {
-                None => cx.propagate(),
-                Some(Handled::Done) => {}
-                Some(Handled::Record) => {
-                    vim::record_host_command(&editor, cx);
-                    vim::end_host_visual(&editor, window, cx);
-                }
-                Some(Handled::Insert(page, plan)) => {
-                    vim::begin_host_insert(&editor, window, cx);
-                    editor.update(cx, |editor, cx| apply(editor, &page, plan, window, cx));
-                }
+            Some(Handled::Insert(page, plan)) => {
+                vim::begin_host_insert(editor, window, cx);
+                editor.update(cx, |editor, cx| apply(editor, &page, plan, window, cx));
             }
-        })
-        .detach();
+        }
+        true
+    });
 }
 
 /// The page a Write view shows, in source offsets. A view of one block's subtree, a zoom or a
@@ -474,10 +468,10 @@ fn page(editor: &mut Editor, cx: &mut Context<Editor>) -> Option<Page> {
     })
 }
 
+/// Blocks whose text the outline commands leave alone.
 const LITERAL: &[&str] = &[
     "fenced_code_block",
     "indented_code_block",
-    "code_span",
     "pipe_table",
     "html_block",
     "thematic_break",
@@ -486,10 +480,23 @@ const LITERAL: &[&str] = &[
     "setext_heading",
 ];
 
-/// Whether the character before the position is in code, a table, raw HTML, or a heading, which
-/// keep their text, so a caret right after a closing backtick counts as inside. At a line start
-/// the line itself decides.
+/// Whether the character before the position is in a code block, a table, raw HTML, or a heading,
+/// which keep their text. At a line start the line itself decides. Inline code is not among them:
+/// there rt leaves Enter and Tab to CodeMirror, which still continues and nests the item, but Zed's
+/// own Enter would give the item's hidden ID to the new one, and its Tab would indent the item into
+/// a code block.
 fn literal(buffer: &Entity<language::Buffer>, position: usize, cx: &App) -> bool {
+    covered_by(buffer, position, LITERAL, cx)
+}
+
+/// Whether a node of one of `kinds` covers the character before the position, so a caret right
+/// after inline code's closing backtick counts as inside it.
+fn covered_by(
+    buffer: &Entity<language::Buffer>,
+    position: usize,
+    kinds: &[&str],
+    cx: &App,
+) -> bool {
     let snapshot = buffer.read(cx).snapshot();
     let before = match snapshot.reversed_chars_at(position).next() {
         Some('\n') | None => position,
@@ -497,7 +504,7 @@ fn literal(buffer: &Entity<language::Buffer>, position: usize, cx: &App) -> bool
     };
     snapshot
         .syntax_layers()
-        .any(|layer| node_path_has(layer.node(), before..position, LITERAL))
+        .any(|layer| node_path_has(layer.node(), before..position, kinds))
 }
 
 /// Whether a node of one of `kinds` covers `range` on the path down from `root`, choosing
@@ -662,10 +669,27 @@ fn follow_edits(editor: &mut Editor, window: &mut Window, cx: &mut Context<Edito
             .peek_undo_stack()
             .map(|entry| entry.transaction_id());
         fresh_ids::follow(editor, buffer, &inserted, into, cx);
-        if crate::editor_projection::enabled(editor) {
-            let touched = touched(cx);
-            if numbered(&buffer.read(cx).text(), &touched) {
-                let renumbered = renumber_touched(buffer, &touched, cx);
+        // Undo brings back the page as it was, with whatever numbers it had.
+        let undone = buffer.read(cx).peek_redo_stack().is_some();
+        if !undone && crate::editor_projection::enabled(editor) {
+            let text = buffer.read(cx).text();
+            let rejoined = lists::rejoined_item(&text, &touched(cx));
+            amend(buffer, rejoined.as_slice(), into, cx);
+            // Deleting an item's text can leave it empty. One typed from scratch is empty only until
+            // the next letter, so it stays as typed.
+            let emptied: Vec<_> = touched(cx)
+                .into_iter()
+                .filter(|range| range.is_empty() && lists::is_empty_item(&text, range.start))
+                .collect();
+            if !emptied.is_empty() {
+                let snapshot = buffer.read(cx).snapshot();
+                let split = crate::markdown_blocks::current_blocks(&snapshot).and_then(|blocks| {
+                    lists::unread_item(&text, &blocks, &emptied, |at| literal(buffer, at, cx))
+                });
+                amend(buffer, split.as_slice(), into, cx);
+            }
+            if numbered(&buffer.read(cx).text(), &touched(cx)) {
+                let renumbered = renumber_touched(buffer, &touched(cx), cx);
                 amend(buffer, &renumbered, into, cx);
             }
         }
@@ -726,6 +750,16 @@ fn apply_then(
         let mut cursor = plan.cursor;
         let mut shown_end = model::map_position(&plan.edits, page.shown.end, true);
         source_edit(&source, &plan.edits, cx);
+        let follow = |touched: Vec<Range<usize>>, edits: &[Edit]| -> Vec<Range<usize>> {
+            touched
+                .into_iter()
+                .map(|range| {
+                    model::map_position(edits, range.start, false)
+                        ..model::map_position(edits, range.end, true)
+                })
+                .chain(changed_ranges(edits))
+                .collect()
+        };
         loop {
             let (text, blocks) = edited(&source, cx);
             let Some(next) = blocks
@@ -739,16 +773,22 @@ fn apply_then(
                 break;
             };
             shown_end = model::map_position(&next.edits, shown_end, true);
-            touched = touched
-                .into_iter()
-                .map(|range| {
-                    model::map_position(&next.edits, range.start, false)
-                        ..model::map_position(&next.edits, range.end, true)
-                })
-                .chain(changed_ranges(&next.edits))
-                .collect();
+            touched = follow(touched, &next.edits);
             source_edit(&source, &next.edits, cx);
             cursor = next.cursor;
+        }
+        // Each edit can leave the next line unread, so this repeats, at most once per line.
+        for _ in 0..page.text.lines().count() + 2 {
+            let (text, blocks) = edited(&source, cx);
+            let Some(edit) = blocks.and_then(|blocks| {
+                lists::unread_item(&text, &blocks, &touched, |at| literal(&source, at, cx))
+            }) else {
+                break;
+            };
+            let edits = [edit];
+            touched = follow(touched, &edits);
+            cursor = model::map_position(&edits, cursor, true);
+            source_edit(&source, &edits, cx);
         }
         let renumbered = renumber_touched(&source, &touched, cx);
         let cursor = model::map_position(&renumbered, cursor, true);
@@ -776,7 +816,17 @@ fn renumber_touched(
     let Some(blocks) = crate::markdown_blocks::current_blocks(&snapshot) else {
         return Vec::new();
     };
-    lists::renumber_changes(&snapshot.text(), &blocks, |from, to| {
+    let text = snapshot.text();
+    // Whole lines, since an item starts after its indent and an edit can end before it, and the
+    // line below, whose item may have lost the one it counted from.
+    let touched: Vec<_> = touched
+        .iter()
+        .map(|range| {
+            let below = (model::line_end(&text, range.end) + 1).min(text.len());
+            model::line_start(&text, range.start)..model::line_end(&text, below)
+        })
+        .collect();
+    lists::renumber_changes(&text, &blocks, |from, to| {
         touched
             .iter()
             .any(|range| range.start <= to && range.end >= from)
@@ -1134,3 +1184,6 @@ mod tests;
 #[cfg(test)]
 #[path = "outline/editor_parity_tests.rs"]
 mod editor_parity_tests;
+
+#[cfg(test)]
+mod law_tests;

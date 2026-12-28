@@ -21,7 +21,7 @@ pub(super) struct TestNotebook {
 }
 
 /// A deterministic xorshift generator, so failures reproduce.
-pub(super) struct Random(u32);
+pub(crate) struct Random(u32);
 
 impl Random {
     pub fn new(seed: u32) -> Self {
@@ -61,7 +61,7 @@ pub(super) const WORDS: [&str; 12] = [
 const STATES: [&str; 5] = ["inbox", "next", "waiting", "someday", "done"];
 pub(super) const TODAY: &str = "2024-02-10";
 
-fn config() -> IndexConfig {
+pub(super) fn config() -> IndexConfig {
     IndexConfig {
         analyzer: 1,
         layout: DailyLayout {
@@ -76,7 +76,7 @@ fn day(offset: usize) -> String {
     format!("2024-{:02}-{:02}", 1 + offset / 28, 1 + offset % 28)
 }
 
-fn title_of(path: &str) -> String {
+pub(super) fn title_of(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);
     name.strip_suffix(".md").unwrap_or(name).to_owned()
 }
@@ -297,7 +297,7 @@ impl TestNotebook {
     }
 }
 
-fn hash(text: &str) -> u32 {
+pub(super) fn hash(text: &str) -> u32 {
     text.bytes().fold(2_166_136_261u32, |hash, byte| {
         (hash ^ byte as u32).wrapping_mul(16_777_619)
     })

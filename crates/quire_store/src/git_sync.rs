@@ -139,6 +139,10 @@ impl Git {
                     "Git did not finish. Check the network and Git credentials, then retry. {RETAINED}"
                 );
             }
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "polls a child process on the sync's own thread"
+            )]
             std::thread::sleep(Duration::from_millis(2));
         };
         Ok(Output {
